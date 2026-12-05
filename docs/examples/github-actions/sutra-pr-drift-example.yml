@@ -1,3 +1,7 @@
+# REFERENCE COPY ONLY - this file is not in .github/workflows, so it never runs here.
+# To use it, copy it into the target repository's .github/workflows/ and set the
+# SUTRA_BACKEND_URL and SUTRA_WEBHOOK_SECRET repository secrets there.
+#
 # Example GitHub Action for any target repository (e.g., an openbao/openbao fork)
 # to push real merged PR diffs to Sutra's /api/webhooks/github/pr endpoint.
 name: Sutra PR Drift Sync (Target Repo Example)
