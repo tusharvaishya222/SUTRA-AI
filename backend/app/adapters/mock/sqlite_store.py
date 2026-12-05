@@ -540,6 +540,19 @@ class SQLiteCapabilityStore:
             await conn.commit()
             return cursor.rowcount == 1
 
+    async def supersede_pending_actions(self, session_id: str) -> int:
+        async with self._connect() as conn:
+            cursor = await conn.execute(
+                """
+                UPDATE pending_actions
+                SET status = 'superseded'
+                WHERE session_id = ? AND status = 'pending'
+                """,
+                (session_id,),
+            )
+            await conn.commit()
+            return int(cursor.rowcount)
+
     async def append_audit_log(self, entry: dict[str, Any]) -> None:
         async with self._connect() as conn:
             await conn.execute(
