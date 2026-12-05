@@ -39,6 +39,9 @@ adc.json
 data/artifacts/
 data/briefs/
 
+# Synced external open-source repos (pulled via scripts/sync-openbao.ps1)
+.cache/
+
 # Benchmark & temporary outputs
 tmp/
 *.tmp

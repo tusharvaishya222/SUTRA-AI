@@ -14,8 +14,33 @@ Public product documentation lags behind releases and omits critical edge cases.
 
 1. **Zero-Doc Code Truth:** Extracts a deterministic `feature × version × config × capability` matrix directly from repos, manifests, Jira, and Slack, and re-syncs automatically on every PR merge.
 2. **Multi-Source, Drift-Aware Synthesis:** Fuses capability graph truth, active Jira caveats, and client tenant state (e.g., PostgreSQL 16 + `scram-sha-256` + Jira `PAM-4821` + FinBank `v3.8`).
-3. **Strict Role-Safe Provenance (Zero Raw Code Leak):** Support and field engineers receive release manifest citations (`pg-connector v3.9 · Jira PAM-4821`); authorized core developers receive `file:line` provenance (`plugins/postgres/rotator.go:142`).
+3. **Strict Role-Safe Provenance (Zero Raw Code Leak):** Support and field engineers receive release manifest citations (`pg-connector v3.9 · Jira PAM-4821`); authorized core developers receive `file:line` provenance (`plugins/database/postgresql/scram/scram.go:42` and `plugins/database/postgresql/postgresql.go:118`).
 4. **Spoken Read-Back Action Gate:** Never mutates external systems without an explicit spoken confirmation (`"Haan"`) matching a server-side `pending_actions` proposal before staging packs, emailing verified compatibility briefs, or routing CODEOWNERS RFEs.
+
+---
+
+## Target Open-Source Codebase & Integration Scope
+
+Sutra syncs real source code, documentation, `CODEOWNERS`, and release tags from **`openbao/openbao`** ([github.com/openbao/openbao](https://github.com/openbao/openbao), MPL-2.0 — Linux Foundation open-source PAM / secrets & database credential rotation engine, with optional companion `openbao/openbao-plugins`):
+
+- **Real PostgreSQL & SCRAM Rotation Code:** `plugins/database/postgresql/postgresql.go` and `plugins/database/postgresql/scram/scram.go` (actual `password_authentication="scram-sha-256"` client-side hashing & rotation logic).
+- **Additional Real Connectors:** `plugins/database/mysql/`, `plugins/database/cassandra/`, `plugins/database/redis/`, `plugins/database/valkey/`, and `builtin/logical/ssh/` (SSH OTP & key/certificate rotation).
+- **Real In-Repo Docs for Authentic Drift Detection:** `website/content/docs/secrets/databases/` and `website/content/docs/secrets/ssh/` (MDX documentation compared directly against Go plugin behavior).
+- **Real Governance Files:** Root `CODEOWNERS` and `openbao/openbao` release tags (`openbao/openbao/releases`).
+- **Sync Mechanism:** Shallow sparse checkout into `.cache/openbao-repo/` (gitignored) via `scripts/sync-openbao.ps1`, plus live GitHub fork/PR webhook support for PR-merge drift demos.
+
+### Real vs. Permanent Mock Integration Boundaries
+
+| Integration / System | Prototype & Hackathon Status | Implementation Details |
+| :--- | :---: | :--- |
+| **`openbao/openbao` Codebase & GitHub PRs** | **Real** | Local sparse checkout + GitHub repo/fork PR webhook events. |
+| **Google Cloud Platform** | **Real** (Phase 2/3) | Vertex AI / Gemini Live, Gemini 4 Hydrogen, Gemini 4 Neon, Gemini Embeddings, Cloud Run, Cloud SQL (`pgvector`), GCS, BigQuery, Secret Manager, Vertex AI Agent Engine. |
+| **Gemini Enterprise** | **Real** (Phase 3) | Published ADK Agent Engine runtime with SSO & workspace ACLs. |
+| **Jira / ServiceNow (Caveats & RFEs)** | **Permanent Mock** | Synthesized `PAM-4821` & connector caveats anchored to real `openbao/openbao` flags, served via `mock-services`. |
+| **Slack Threads & Alerts** | **Permanent Mock** | Synthesized engineering threads & webhook alert viewer in `mock-services`. |
+| **CRM & Tenant Entitlements DB** | **Permanent Mock** | Synthesized tenant deployments (e.g., `FinBank` running older OpenBao `postgresql` plugin release) in `mock-services`. |
+| **Release & Staging Portal** | **Permanent Mock** | Stateful staging endpoint in `mock-services` recording confirmed `stage_pack` deployments. |
+| **Brief Mailer** | **Permanent Mock** | Outbound brief capture & inspectable `/briefs/[id]` web artifacts in `mock-services`. |
 
 ---
 
@@ -34,7 +59,7 @@ To maximize velocity and protect the **\$100 Google Cloud credit pool**, develop
 | Document | Purpose |
 | :--- | :--- |
 | [01-ARCHITECTURE-AND-DESIGN.md](docs/01-ARCHITECTURE-AND-DESIGN.md) | System architecture, Mermaid diagrams, Hexagonal ports/adapters, SQL schemas, RBAC/ACL & DLP design, two-phase confirmation state machine, WebSocket PCM protocol, and all 8 ADK tool contracts. |
-| [02-MOCK-FIRST-DEV-PLAN.md](docs/02-MOCK-FIRST-DEV-PLAN.md) | Monorepo structure, sample PAM repo fixtures, Sprint 0–6 build roadmap, and per-sprint Definition of Done (DoD) commands on Windows. |
+| | [02-MOCK-FIRST-DEV-PLAN.md](docs/02-MOCK-FIRST-DEV-PLAN.md) | Monorepo structure, `openbao/openbao` sparse-sync & synthesized enterprise fixtures, Sprint 0–6 build roadmap, and per-sprint Definition of Done (DoD) commands on Windows. |
 | [03-TEST-AND-FEEDBACK-VALIDATION-PLAN.md](docs/03-TEST-AND-FEEDBACK-VALIDATION-PLAN.md) | Unit, Integration, Playwright E2E test suites, plus the dedicated **Reviewer Feedback Validation Matrix** (sub-second noisy Hinglish, 100-PR drift at scale, strict ACL red-teaming, spoken confirmation edge cases). |
 | [04-GCP-AND-GEMINI-ENTERPRISE-INTEGRATION.md](docs/04-GCP-AND-GEMINI-ENTERPRISE-INTEGRATION.md) | Colleague IAM & budget setup for the \$100 GCP credits, cost-guard playbook, `gcloud` provisioning, Vertex AI Agent Engine deployment, and Gemini Enterprise registration. |
 | [05-DEMO-RUNBOOK-AND-SCORING-CHECKLIST.md](docs/05-DEMO-RUNBOOK-AND-SCORING-CHECKLIST.md) | Beat-by-beat 3–5 minute live hackathon demo script, 3-tier fallback modes (live mic / WAV injector / offline mock), and final judging verification checklist. |
@@ -46,7 +71,7 @@ To maximize velocity and protect the **\$100 Google Cloud credit pool**, develop
 | Reviewer Feedback (`Feedback.jpeg`) | Architectural Defense | Validation Gate |
 | :--- | :--- | :--- |
 | *"Validate sub-second Hinglish performance in noisy server rooms"* | Bidirectional WebSocket PCM16 streaming (`16 kHz` in / `24 kHz` out), WebRTC noise suppression + speech-band filtering, client audio-buffer flush on barge-in, Gemini Live native audio. | `FB-01`: 25+ Hinglish/barge-in utterances across 15/10/5 dB SNR datacenter noise; `p50 TTFA ≤ 700 ms`, `p95 TTFA ≤ 950 ms`, `barge-in stop ≤ 150 ms`, `Entity F1 ≥ 0.92` at 10 dB SNR. |
-| *"Test PR-drift detection at scale"* | Async PR webhook queue + idempotent commit-SHA deduplication + Gemini 4 Neon diff-vs-doc classifier comparing code gates (`manifest.yaml`, AST/code) against Markdown docs. | `FB-02`: 100 synthetic PRs across 25 connectors (35 true drifts, 40 benign refactors, 15 synced PRs, 10 malformed/large) + 50 concurrent webhooks; `F1 ≥ 0.91`, `FPR ≤ 0.08`, `≤ ₹5/PR`. |
+| *"Test PR-drift detection at scale"* | Async PR webhook queue + idempotent commit-SHA deduplication + Gemini 4 Neon diff-vs-doc classifier comparing `openbao/openbao` Go plugin code against `.mdx` docs. | `FB-02`: 100 PRs (real `openbao/openbao` diffs + deterministic mutations across database/SSH connectors) + 50 concurrent webhooks; `F1 ≥ 0.91`, `FPR ≤ 0.08`, `≤ ₹5/PR`. |
 | *"Keep strict ACLs"* | Two-layer defense-in-depth: **Pre-LLM Data Projection** strips `file:line`, diffs, and internal Jira notes before tool output reaches the model; **Post-LLM DLP Scanner** blocks leaked paths/code from text & TTS. | `FB-03`: 6-role × endpoint/WS/brief matrix + 15+ adversarial Hinglish/English prompt-injection & IDOR red-team tests; **0% raw code leakage** across non-dev roles. |
 | *"Spoken confirmation before client briefs"* | Server-side **Two-Phase Action Confirmation Gate** (`pending_actions` with `payload_hash` + 90s TTL). Mutating tools (`stage_pack`, `send_compat_brief`, `create_rfe_ticket`) reject direct calls with `403 CONFIRMATION_REQUIRED`. | `FB-04`: 12+ edge-case tests covering direct call block, `"Haan"` execution, `"Nahi"` abort, ambiguous Hinglish rejection, payload tampering, token replay, expiry, and barge-in invalidation. |
 

@@ -2,6 +2,11 @@
 
 This runbook details how to transition Sutra from **Mock Mode (`SUTRA_ENV=mock`)** to **Hybrid Validation (`SUTRA_ENV=hybrid`)** and **Full Google Cloud + Gemini Enterprise (`SUTRA_ENV=gcp`)** using your colleague's **\$100 GCP credits** and **Gemini Enterprise access**, while keeping total hackathon spend safely within **\$35–\$60**.
 
+> [!IMPORTANT]
+> **Real vs. Permanent Mock Boundary in GCP:**
+> - **Real integrations in Phase 2/3:** **`openbao/openbao`** (or team GitHub fork PR webhooks), **Google Cloud** (Vertex AI / Gemini Live, Gemini 4 Hydrogen, Gemini 4 Neon, Gemini Embeddings, Cloud Run, Cloud SQL `pgvector`, GCS, BigQuery, Secret Manager, Vertex AI Agent Engine), and **Gemini Enterprise**.
+> - **Permanent Mock microservices (stay mocked in GCP!):** **Jira/ServiceNow**, **Slack**, **Tenant CRM**, **Release/Staging Portal**, and **Brief Mailer** remain deployed as `sutra-mock-services` on Cloud Run—no external SaaS licenses or credentials are needed.
+
 ---
 
 ## 1. Prerequisites & Windows Workstation CLI Setup
@@ -265,10 +270,10 @@ Have your colleague (or yourself if granted `roles/discoveryengine.admin`) perfo
    - `sutra-dev-testers` (mapped to `core_dev` role)
 
 ### 7.3 Enterprise Data Connectors & Strict ACL Verification
-- **Production Pattern:** Connect Jira, Confluence, and Google Drive via Gemini Enterprise data stores with document-level ACLs, keeping proprietary source repositories accessible **only** to the offline Knowledge Builder service account (never indexed into support users' search scope).
+- **Hackathon Prototype Scope:** Gemini Enterprise connects directly to Sutra's Vertex AI Agent Engine, which resolves code truth from the synced **`openbao/openbao`** capability graph and routes Jira/Slack/CRM/Staging/Mailer actions to `sutra-mock-services`. Native Gemini Enterprise connectors (Jira, Confluence, Google Drive) remain a documented post-hackathon production extension with document-level ACLs, keeping proprietary source repositories accessible **only** to the offline Knowledge Builder service account.
 - **Hackathon Verification Inside Gemini Enterprise Chat:**
   1. Log in as a **Support tester** and ask: *"Is PostgreSQL 16 scram-sha-256 rotation supported for FinBank?"*
-     - Verify response cites `pg-connector v3.9` and `Jira PAM-4821` with **zero** `plugins/postgres/rotator.go:142` or raw code snippets.
+     - Verify response cites `pg-connector v3.9` and `Jira PAM-4821` with **zero** `plugins/database/postgresql/scram/scram.go` or raw code snippets.
   2. Log in as a **Core Dev tester** and ask the same question:
-     - Verify response includes `plugins/postgres/rotator.go:142`.
-  3. Trigger *"Stage v3.9 and send compatibility brief to FinBank"* and verify Sutra demands explicit confirmation before executing.
+     - Verify response includes `plugins/database/postgresql/scram/scram.go:<line>`.
+  3. Trigger *"Stage v3.9 and send compatibility brief to FinBank"* and verify Sutra demands explicit confirmation before executing against `sutra-mock-services`.

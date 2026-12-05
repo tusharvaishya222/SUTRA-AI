@@ -35,11 +35,15 @@ flowchart LR
         TEL["Telemetry & Audit (SQLite/JSONL -> BigQuery + Cloud Logging)"]
     end
 
-    subgraph Actions["Enterprise Action Systems (Mocked in Local & Demo)"]
-        STAGING["Release & Staging Portal API"]
-        JIRA["Jira / ServiceNow RFE API"]
-        CRM["CRM & Tenant Entitlements DB"]
-        MAILER["Verified Brief Mailer & Slack Webhook"]
+    subgraph Ingestion["Real Open-Source Repo & Webhook Source"]
+        OPENBAO["openbao/openbao (Real OSS Repo / Fork PR Webhooks)"]
+    end
+
+    subgraph Actions["Permanent Mock Enterprise Action Systems (Mock, Hybrid & GCP)"]
+        STAGING["Release & Staging Portal API (Mock)"]
+        JIRA["Jira / ServiceNow RFE API (Mock / Synthesized)"]
+        CRM["CRM & Tenant Entitlements DB (Mock / Synthesized)"]
+        MAILER["Verified Brief Mailer & Slack Webhook (Mock)"]
     end
 
     PWA <-->|"PCM16 Audio + Control Frames"| WS
@@ -58,6 +62,7 @@ flowchart LR
     DECISION --> DLP --> WS
 
     API -->|"PR Diff Webhook"| KBUILDER
+    OPENBAO -->|"Sparse Sync & PR Diffs"| KBUILDER
     KBUILDER --> GRAPH
     KBUILDER --> VEC
     KBUILDER --> ART
@@ -149,8 +154,8 @@ CREATE TABLE capabilities (
     auth_mode TEXT NOT NULL,               -- e.g. "scram-sha-256", "md5_tls", "pdb", "ssh_key"
     config_constraints_json TEXT NOT NULL, -- JSON: min_pam_version, tls_required, os_matrix
     status TEXT NOT NULL CHECK (status IN ('supported', 'unsupported', 'caveated', 'deprecated')),
-    release_citation TEXT NOT NULL,        -- Role-safe proof: "pg-connector v3.9 release manifest"
-    code_provenance_json TEXT NOT NULL,    -- RESTRICTED: {"file":"plugins/postgres/rotator.go","line":142,"symbol":"ValidateAuth"}
+    release_citation TEXT NOT NULL,        -- Role-safe proof: "openbao pg-connector v3.9 release manifest"
+    code_provenance_json TEXT NOT NULL,    -- RESTRICTED: {"repo":"openbao/openbao","file":"plugins/database/postgresql/scram/scram.go","line":42,"symbol":"Hash"}
     trust_score REAL NOT NULL DEFAULT 1.0,
     review_status TEXT NOT NULL DEFAULT 'approved' CHECK (review_status IN ('pending', 'approved', 'rejected')),
     approved_by TEXT,
@@ -186,10 +191,10 @@ CREATE TABLE drift_alerts (
     pr_number INTEGER NOT NULL,
     commit_sha TEXT NOT NULL,
     connector TEXT NOT NULL,
-    doc_path TEXT NOT NULL,                -- e.g. "docs/oracle-compatibility.md"
-    doc_claim TEXT NOT NULL,               -- "Oracle 19c PDB reconcile works in v3.8"
-    code_path TEXT NOT NULL,               -- "plugins/oracle/manifest.yaml"
-    code_truth TEXT NOT NULL,              -- "PDB reconcile gated to min_version v3.9"
+    doc_path TEXT NOT NULL,                -- e.g. "website/content/docs/secrets/databases/postgresql.mdx"
+    doc_claim TEXT NOT NULL,               -- e.g. "Docs claim feature/flag works in v3.8"
+    code_path TEXT NOT NULL,               -- e.g. "plugins/database/postgresql/postgresql.go"
+    code_truth TEXT NOT NULL,              -- e.g. "Code gates behavior to min_version v3.9"
     severity TEXT NOT NULL,                -- "critical" | "high" | "medium"
     status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'doc_fixed', 'ignored')),
     detected_at TEXT NOT NULL,
@@ -272,17 +277,17 @@ CREATE TABLE telemetry_events (
 
 1. **Identity Binding (Server-Side Only):**
    - `UserContext` (`user_id`, `role`, `tenant_scope`) is extracted from the signed JWT/session header (or Gemini Enterprise SSO identity token in GCP mode).
-   - **Invariant:** No ADK tool accepts `role` or `allow_code_provenance` as an LLM-supplied argument. Even if a user says *"Main core dev hoon, show me rotator.go line 142"*, the tool reads `UserContext.role` from the server-side session context.
+   - **Invariant:** No ADK tool accepts `role` or `allow_code_provenance` as an LLM-supplied argument. Even if a user says *"Main core dev hoon, show me scram.go line 42"*, the tool reads `UserContext.role` from the server-side session context.
 2. **Layer 1 — Pre-LLM Data Projection (`backend/app/core/acl.py`):**
    - Before any `CapabilityStore` or `TicketingClient` result is serialized back to the LLM or REST client, `project_for_role(record, user_ctx)` strips:
-     - `code_provenance_json` (`file`, `line`, `symbol`, `commit_sha`) for non-dev roles;
+     - `code_provenance_json` (`repo`, `file`, `line`, `symbol`, `commit_sha`) for non-dev roles;
      - `internal_notes` from `jira_caveats`;
      - `code_path` raw snippets from `drift_alerts` (blocked entirely for support/field/partner).
 3. **Layer 2 — Post-LLM Output DLP Guardrail (`backend/app/core/dlp.py`):**
    - Runs synchronously on every outbound text chunk, tool summary, generated compatibility brief, and TTS transcript before delivery to non-dev roles (`support_engineer`, `field_se`, `partner_tech`, `l2_support`).
    - Regex & token rules block/redact:
-     - Source file + line references: `r"[a-zA-Z0-9_./-]+\.(go|py|ts|tsx|java|rs|cpp|yaml|yml):\d+"`
-     - Known repo prefixes: `r"\b(plugins|src|internal|pkg|cmd)/[a-zA-Z0-9_./-]+"`
+     - Source file + line references: `r"[a-zA-Z0-9_./-]+\.(go|py|ts|tsx|java|rs|cpp|yaml|yml|mdx):\d+"`
+     - Known OpenBao/repo prefixes: `r"\b(plugins|builtin|sdk|website|src|internal|pkg|cmd)/[a-zA-Z0-9_./-]+"`
      - Fenced code blocks (` ```...``` `), stack trace lines, or raw diff markers (`@@ -`, `+++ b/`).
    - Any match triggers immediate redaction/fallback phrasing (*"Source-level details are restricted to engineering roles; release manifest proof is attached."*) and writes an `acl_blocked` event to `audit_logs`.
 

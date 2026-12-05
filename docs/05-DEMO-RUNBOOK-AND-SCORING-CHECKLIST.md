@@ -26,7 +26,7 @@ This runbook aligns the live 3–5 minute hackathon presentation directly with S
 
 ### Beat 2 (0:50 – 1:35): Strict Role-Safe ACLs (Zero Raw Code Leak)
 - **Action:** Point to the Proof pill under the reply: `pg-connector v3.9 · Jira PAM-4821`.
-- **Contrast Demo:** Switch to `/console` as `support_engineer` (manifest proof only; `Drift` tab locked) vs toggling the Role Switcher to `core_dev`, revealing `plugins/postgres/rotator.go:142`.
+- **Contrast Demo:** Switch to `/console` as `support_engineer` (manifest proof only; `Drift` tab locked) vs toggling the Role Switcher to `core_dev`, revealing real `openbao/openbao` provenance (`plugins/database/postgresql/scram/scram.go:<line>` and `plugins/database/postgresql/postgresql.go:<line>`).
 - **Callout:** Explicitly note the two-layer enforcement (pre-LLM projection + post-LLM DLP scanner) from `FB-03`.
 
 ### Beat 3 (1:35 – 2:20): Spoken Read-Back Confirmation Gate & Shareable Brief
@@ -37,13 +37,14 @@ This runbook aligns the live 3–5 minute hackathon presentation directly with S
   - Open the generated shareable brief link (`/briefs/{id}`) showing the client-ready verified compatibility matrix with zero raw code.
 
 ### Beat 4 (2:20 – 3:15): Governance Console — Drift Guard, 2-Way Learn & Live HUD
-- **Action:** Trigger a simulated GitHub PR webhook (`Oracle 19c PDB reconcile` gated to `v3.9` while `docs/oracle-compatibility.md` says `v3.8`).
+- **Action:** Trigger a PR webhook (either from a live team fork of `openbao/openbao` or a simulated GitHub webhook carrying a real OpenBao Go plugin vs `website/content/docs/secrets/databases/*.mdx` mismatch).
 - Show the **Drift Alert** appearing immediately in `/console` (`Fix doc` · `Ignore`).
 - Open **Review queue** and approve a pending spoken field note as `security_lead` (showing the 2-way learn loop).
 - Highlight the **Metrics HUD**: live query count, `% resolved on-site`, `p50/p95 first audio`, `6 Indic languages`, and `~₹5 / query` vs `₹420` L3 dev escalation (`~28× ROI`).
 
 ### Beat 5 (3:15 – 4:00): Gemini Enterprise & Reviewer Benchmark Evidence
-- **Action:** Switch to the **Gemini Enterprise** workspace tab and run the same query inside the governed enterprise chat UI (proving SSO + Agent Engine integration).
+- **Action:** Switch to the **Gemini Enterprise** workspace tab and run the same query inside the governed enterprise chat UI (proving real SSO + Vertex AI Agent Engine integration).
+- **Integration Transparency Note:** Highlight to judges that `openbao/openbao` repo sync, Google Cloud, and Gemini Enterprise are 100% live integrations, while Jira, Slack, Staging Portal, CRM, and Brief Mailer run as inspectable `mock-services` for repeatable, side-effect-safe demo execution.
 - Flash the `FB-01` & `FB-02` benchmark summary (`p95 TTFA < 950 ms` in noisy Hinglish; `100-PR drift` F1 score & `< ₹5/PR`).
 
 ---
@@ -61,11 +62,11 @@ This runbook aligns the live 3–5 minute hackathon presentation directly with S
 ## 4. Final Pre-Submission Verification Checklist
 
 ### Deck Promises (`1795956530957-SutraIdeaSubmissionBWG.pdf`)
-- [ ] **Code-to-Capability Extractor:** Extracts `feature × version × config` from `fixtures/sample-pam-repo` + Jira + Slack.
-- [ ] **CI Doc–Code Drift Guard:** PR webhook detects Oracle 19c v3.8 vs v3.9 manifest mismatch.
+- [ ] **Code-to-Capability Extractor:** Extracts `feature × version × config` from real `openbao/openbao` (`plugins/database/*`, `builtin/logical/ssh/*`, `CODEOWNERS`) + synthesized Jira/Slack feeds.
+- [ ] **CI Doc–Code Drift Guard:** PR webhook detects OpenBao Go plugin vs `website/content/docs/secrets/**/*.mdx` mismatch.
 - [ ] **Vernacular Real-Time Voice:** Hinglish/Hindi/English streaming + mid-sentence barge-in (`"Ruko—auth scram-sha-256 hai!"`).
-- [ ] **Multi-Source, Role-Safe Grounding:** Support sees `pg-connector v3.9 · Jira PAM-4821`; Devs see `plugins/postgres/rotator.go:142`.
-- [ ] **On-the-Spot Actions & Read-Back:** Stages pack + emails verified brief + routes `CODEOWNERS` RFE only after `"Haan"`.
+- [ ] **Multi-Source, Role-Safe Grounding:** Support sees `pg-connector v3.9 · Jira PAM-4821`; Devs see `plugins/database/postgresql/scram/scram.go:<line>`.
+- [ ] **On-the-Spot Actions & Read-Back:** Stages pack + emails verified brief + routes `CODEOWNERS` RFE via `mock-services` only after `"Haan"`.
 - [ ] **2-Way Learn Loop:** Spoken field note → Lead review queue → KB update.
 - [ ] **Live HUD & Unit Economics:** Tracks TTFA, resolution rate, 6 Indic languages, and `₹/query` (`~₹5`).
 - [ ] **Gemini Enterprise + GCP Integration:** ADK agent deployed on Vertex AI Agent Engine and registered in Gemini Enterprise.

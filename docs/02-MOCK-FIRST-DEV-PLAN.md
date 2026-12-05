@@ -83,24 +83,17 @@ D:\Sutra AI\
 │           └── api-client.ts                   # Typed REST client
 │
 ├── fixtures/
-│   ├── sample-pam-repo/                        # Realistic PAM product repo used in ingestion, demo & tests
-│   │   ├── CODEOWNERS
-│   │   ├── docs/
-│   │   │   ├── postgres-compatibility.md
-│   │   │   └── oracle-compatibility.md         # Intentionally claims v3.8 PDB reconcile (triggers Slide 6 Drift!)
-│   │   └── plugins/
-│   │       ├── postgres/
-│   │       │   ├── manifest.yaml               # Rotate scram-sha-256 supported >= v3.9; MD5/TLS v3.6+
-│   │       │   └── rotator.go                  # Line 142: ValidateAuth gates scram-sha-256 to v3.9
-│   │       ├── oracle/
-│   │       │   ├── manifest.yaml               # PDB reconcile gated to min_version v3.9
-│   │       │   └── pdb_reconcile.go
-│   │       └── ... (23 additional connector manifests for scale testing)
-│   ├── seed-data/
+│   ├── synthetic-enterprise/                   # Permanent mock/synthesized enterprise data (stays mocked in GCP!)
 │   │   ├── tenants.json                        # FinBank (PAM 5.4, pg-connector v3.8), AcmeBank, etc.
-│   │   ├── jira_caveats.json                   # PAM-4821 + caveats with public & restricted internal_notes
-│   │   └── slack_threads.json
+│   │   ├── jira_caveats.json                   # Synthesized PAM-4821 & connector caveats anchored to OpenBao flags
+│   │   ├── slack_threads.json                  # Synthesized engineering escalation threads
+│   │   └── pr_drift_mutator.py                 # Generates realistic PR diffs on real OpenBao Go/MDX files
 │   └── audio/                                  # Pre-generated Hinglish WAV fixtures + datacenter noise profiles
+│
+├── scripts/
+│   └── sync-openbao.ps1                        # Sparse-checkout https://github.com/openbao/openbao -> .cache/openbao-repo/
+│
+├── .cache/                                     # Gitignored local clone of openbao/openbao (CODEOWNERS, plugins/database/*, builtin/logical/ssh/*, website/content/docs/secrets/*)
 │
 ├── tests/
 │   ├── unit/
@@ -138,29 +131,28 @@ D:\Sutra AI\
 
 ---
 
-### Sprint 1: Sample PAM Repo Fixtures, Capability Graph & Mock Enterprise Systems
-**Goal:** Seed the exact business scenario from the hackathon deck (FinBank PAM 5.4, PostgreSQL 16 `scram-sha-256`, Jira `PAM-4821`, Oracle 19c PDB drift) plus 25 connectors for scale testing.
+### Sprint 1: `openbao/openbao` Sparse Sync, Capability Graph & Permanent Mock Enterprise Systems
+**Goal:** Sync the real **`openbao/openbao`** open-source PAM/secrets codebase into `.cache/openbao-repo/`, extract its real database & SSH connectors + `CODEOWNERS`, and seed the permanent `mock-services` (FinBank PAM 5.4, PostgreSQL 16 `scram-sha-256`, synthesized Jira `PAM-4821`, Slack, Staging Portal, Mailer).
 
 **Tasks:**
-1. Author `fixtures/sample-pam-repo/`:
-   - `plugins/postgres/rotator.go` with `scram-sha-256` support implemented and gated to `>= v3.9` at **exact line 142** (`plugins/postgres/rotator.go:142`, matching Slide 6 wireframe!).
-   - `plugins/postgres/manifest.yaml` encoding the exact Slide 6 matrix:
-     - `Rotate (MD5 / TLS)`: `v3.6`, `v3.7`, `v3.8`, `v3.9` = supported
-     - `Rotate (scram-sha-256)`: `v3.6–v3.8` = unsupported, `v3.9` = supported
-     - `Reconcile out-of-sync`: `v3.6–v3.7` = unsupported, `v3.8–v3.9` = supported
-     - `SSH key rotate (OS)`: `v3.6` = unsupported, `v3.7–v3.9` = supported
-   - `plugins/oracle/manifest.yaml` + `docs/oracle-compatibility.md` producing the exact Slide 6 Drift Alert: *"Docs claim Oracle 19c PDB reconcile works in v3.8; code gates it to v3.9 (oracle/manifest.yaml)."*
-   - `CODEOWNERS` mapping `/plugins/postgres/ @rahul-pg-team`, `/plugins/oracle/ @ananya-ora-team`, `* @platform-triage`.
-   - Generator script `fixtures/generate_connectors.py` creating 23 additional connector manifests/docs (Redis, MongoDB, MySQL, CyberArk-Vault, Okta, Kubernetes, ActiveDirectory, etc.) totaling 25 connectors / 250+ rules.
-2. Build `mock-services/` FastAPI server (`http://localhost:8010`):
+1. Build `scripts/sync-openbao.ps1` (shallow sparse-checkout of `https://github.com/openbao/openbao` into `.cache/openbao-repo/`):
+   - Pulls `CODEOWNERS`, `CHANGELOG.md`, `plugins/database/` (`postgresql/postgresql.go`, `postgresql/scram/scram.go`, `mysql/`, `cassandra/`, `redis/`, `valkey/`), `builtin/logical/ssh/`, `website/content/docs/secrets/databases/`, and `website/content/docs/secrets/ssh/`.
+   - Optionally connects to a team-owned GitHub fork of `openbao/openbao` for live PR-merge webhook testing.
+2. Author `fixtures/synthetic-enterprise/` anchored to real OpenBao identifiers:
+   - `tenants.json`: `FinBank` (`PAM 5.4`, running older `pg-connector v3.8` / `oracle-connector v3.8` while `v3.9` carries the `scram-sha-256` / capability update).
+   - `jira_caveats.json`: Synthesized `PAM-4821` (with public summary + restricted `internal_notes` referencing real OpenBao `plugins/database/postgresql/scram/scram.go`) and connector caveats.
+   - `slack_threads.json`: Synthesized support/dev threads.
+   - `pr_drift_mutator.py`: Deterministic generator producing realistic PR diffs across real `openbao/openbao` Go plugins and `.mdx` docs for `FB-02` scale testing.
+3. Build `mock-services/` FastAPI server (`http://localhost:8010` — **stays mocked in `mock`, `hybrid`, and `gcp`**):
    - `POST /staging/stage-pack` (records staged packs, validates payload, returns deployment receipt)
    - `POST /jira/tickets` & `GET /jira/caveats` (returns `PAM-4821` with both `summary_public` and restricted `internal_notes`)
    - `GET /tenants/{tenant_id}` (returns `FinBank` on `PAM 5.4` with `pg-connector: v3.8`, `oracle-connector: v3.8`)
    - `POST /mailer/briefs` & `POST /slack/notify` + `GET /inspection/state` (test inspection endpoint to assert exact outgoing calls and zero unconfirmed leaks).
-3. Implement `SQLiteCapabilityStore` + idempotent DB schema migration + CLI seed script (`uv run python -m app.seed`).
+4. Implement `SQLiteCapabilityStore` + idempotent DB schema migration + CLI seed/sync script (`uv run python -m app.seed`).
 
 **Sprint 1 DoD Check:**
-- Seed script populates SQLite cleanly on repeated runs without duplicates.
+- `.\scripts\sync-openbao.ps1` completes cleanly and `.cache/openbao-repo/plugins/database/postgresql/scram/scram.go` exists locally.
+- Seed script ingests OpenBao capabilities + synthesized Jira/tenants into SQLite cleanly on repeated runs without duplicates.
 - Querying `GET http://localhost:8010/tenants/finbank` returns `pg-connector: v3.8`.
 
 ---
@@ -236,7 +228,7 @@ D:\Sutra AI\
    - `NoiseSimulatorToggle`: mixes bundled server-room ambient WAV noise into the test stream so judges can hear/see noise resilience live.
    - Live transcript bubbles (`User` Hinglish + `Sutra` response), Proof pill (`pg-connector v3.9 · Jira PAM-4821`), Confirmation Card (`Stage pg-connector v3.9 on FinBank-Staging + email matrix` with `Haan` / `Nahi` buttons and spoken confirmation indicator), and clickable link to generated `/briefs/[id]`.
 2. **`/console` (Engineering & Governance Console):**
-   - Tab 1 — **Capabilities:** Interactive matrix (`PostgreSQL 16`, `Oracle 19c`, etc. across `v3.6`–`v3.9` with `✓` / `✗` / caveat badges) + role-aware provenance banner (shows release manifest to Support; `plugins/postgres/rotator.go:142` to Core Dev).
+   - Tab 1 — **Capabilities:** Interactive matrix (`PostgreSQL 16`, `Oracle 19c`, `SSH`, etc. across `v3.6`–`v3.9` with `✓` / `✗` / caveat badges) + role-aware provenance banner (shows release manifest to Support; `plugins/database/postgresql/scram/scram.go:<line>` to Core Dev).
    - Tab 2 — **Drift:** Open PR doc-code drift alerts with `Fix doc` and `Ignore` buttons (Role-gated to Devs/Leads).
    - Tab 3 — **Review queue:** Pending PR connector updates & spoken field notes with Trust Score and Lead `Approve` / `Reject` buttons (Role-gated to `security_lead`).
    - Tab 4 — **Metrics:** Live HUD (`queries today`, `% resolved on-site`, `p50/p95 first audio`, `6 Indic languages`, `₹/query` & `28× ROI` tracker).
@@ -254,7 +246,7 @@ D:\Sutra AI\
 **Tasks:**
 1. Run complete Mock Mode verification (`pytest`, `vitest`, `playwright test`, `FB-03` ACL Red-Team, `FB-04` Confirmation Gate edge cases, `FB-02` 100-PR Drift benchmark in deterministic mode, `FB-01` gateway latency budget test).
 2. Switch to `SUTRA_ENV=hybrid` using colleague's Vertex AI / Gemini API access (~$5 spend) and execute `FB-01` (live Gemini Live noisy Hinglish benchmark) and `FB-02` (live Gemini 4 Neon 100-PR drift benchmark), recording actual measured TTFA, F1, and ₹/query numbers.
-3. Follow [04-GCP-AND-GEMINI-ENTERPRISE-INTEGRATION.md](04-GCP-AND-GEMINI-ENTERPRISE-INTEGRATION.md) to deploy to Cloud Run, Cloud SQL, GCS, BigQuery, Vertex AI Agent Engine, and register in Gemini Enterprise.
+3. Follow [04-GCP-AND-GEMINI-ENTERPRISE-INTEGRATION.md](04-GCP-AND-GEMINI-ENTERPRISE-INTEGRATION.md) to deploy to Cloud Run, Cloud SQL, GCS, BigQuery, Vertex AI Agent Engine, and register in Gemini Enterprise. **Note:** `mock-services` (Jira, Slack, Tenant CRM, Staging Portal, Brief Mailer) deploys as `sutra-mock-services` on Cloud Run and intentionally stays mocked throughout the prototype and live demo—only `openbao/openbao` Git sync, Google Cloud, and Gemini Enterprise are live integrations.
 
 **Sprint 6 DoD Check:**
 - All test gates in [03-TEST-AND-FEEDBACK-VALIDATION-PLAN.md](03-TEST-AND-FEEDBACK-VALIDATION-PLAN.md) pass and generate evidence reports.
