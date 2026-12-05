@@ -43,8 +43,9 @@ class SQLiteCapabilityStore:
 
     @asynccontextmanager
     async def _connect(self) -> AsyncIterator[aiosqlite.Connection]:
-        async with aiosqlite.connect(self.db_path) as conn:
+        async with aiosqlite.connect(self.db_path, timeout=30.0) as conn:
             conn.row_factory = aiosqlite.Row
+            await conn.execute("PRAGMA busy_timeout=10000;")
             yield conn
 
     async def initialize(self) -> None:

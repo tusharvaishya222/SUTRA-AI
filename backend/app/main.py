@@ -1,18 +1,38 @@
 """FastAPI entrypoint for the Sutra backend & voice gateway."""
 
-from fastapi import FastAPI
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
+from app.api.brief_routes import router as brief_router
+from app.api.console_routes import router as console_router
+from app.api.webhook_routes import router as webhook_router
+from app.core.acl import PermissionDeniedError
 from app.core.config import get_settings
+from app.core.container import SutraContainer, build_container
 
 
-def create_app() -> FastAPI:
+def create_app(container: SutraContainer | None = None) -> FastAPI:
     """Create and configure the Sutra FastAPI application."""
-    settings = get_settings()
+    settings = container.settings if container else get_settings()
+    resolved_container = container or build_container(settings=settings)
+
+    @asynccontextmanager
+    async def lifespan(app_instance: FastAPI):
+        await app_instance.state.container.store.initialize()
+        await app_instance.state.container.knowledge_builder.index_approved_knowledge()
+        yield
+
     application = FastAPI(
         title="Sutra Decision Agent & Voice Gateway",
         version="0.1.0",
+        lifespan=lifespan,
     )
+    application.state.container = resolved_container
 
     application.add_middleware(
         CORSMiddleware,
@@ -25,6 +45,15 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
     )
 
+    @application.exception_handler(PermissionDeniedError)
+    async def permission_denied_handler(
+        _request: Request, exc: PermissionDeniedError
+    ) -> JSONResponse:
+        return JSONResponse(
+            status_code=status.HTTP_403_FORBIDDEN,
+            content={"detail": str(exc)},
+        )
+
     @application.get("/healthz")
     async def healthz() -> dict[str, str]:
         return {
@@ -32,6 +61,10 @@ def create_app() -> FastAPI:
             "service": "sutra-backend",
             "env": settings.sutra_env,
         }
+
+    application.include_router(console_router)
+    application.include_router(webhook_router)
+    application.include_router(brief_router)
 
     return application
 
