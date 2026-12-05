@@ -1,0 +1,9 @@
+{
+  "name": "Sutra Voice",
+  "short_name": "Sutra",
+  "description": "Code truth & live ops voice decision agent",
+  "start_url": "/voice",
+  "display": "standalone",
+  "background_color": "#090d16",
+  "theme_color": "#0f172a"
+}
