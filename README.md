@@ -1,0 +1,68 @@
+# Sutra — Code Truth & Live Ops, Speaking Your Team's Language
+
+**Hackathon Track:** Build with Google Gemini (YourStory × Google Cloud × Hack2Skill)  
+**Problem Statement:** PS 01 – Voice-Powered Enterprise Knowledge & Decision Agent  
+**Team:** Solution Explorers (Team Lead: Mohit Shahdadpuri)
+
+---
+
+## What Sutra Solves
+
+Public product documentation lags behind releases and omits critical edge cases. When support, field engineers, or SEs are on live customer calls or in noisy server rooms, they cannot read proprietary repositories or stitch together Jira caveats and tenant state—so they escalate to core developers, stalling fixes, PoCs, and cutovers.
+
+**Sutra** turns a company's product codebase, manifests, Jira caveats, and live tenant deployment state into a **hands-free, vernacular (Hinglish / Hindi / English) voice decision agent** with role-safe citations and confirmation-gated on-the-spot actions:
+
+1. **Zero-Doc Code Truth:** Extracts a deterministic `feature × version × config × capability` matrix directly from repos, manifests, Jira, and Slack, and re-syncs automatically on every PR merge.
+2. **Multi-Source, Drift-Aware Synthesis:** Fuses capability graph truth, active Jira caveats, and client tenant state (e.g., PostgreSQL 16 + `scram-sha-256` + Jira `PAM-4821` + FinBank `v3.8`).
+3. **Strict Role-Safe Provenance (Zero Raw Code Leak):** Support and field engineers receive release manifest citations (`pg-connector v3.9 · Jira PAM-4821`); authorized core developers receive `file:line` provenance (`plugins/postgres/rotator.go:142`).
+4. **Spoken Read-Back Action Gate:** Never mutates external systems without an explicit spoken confirmation (`"Haan"`) matching a server-side `pending_actions` proposal before staging packs, emailing verified compatibility briefs, or routing CODEOWNERS RFEs.
+
+---
+
+## Execution Strategy: Mock-First → Hybrid → GCP & Gemini Enterprise
+
+To maximize velocity and protect the **\$100 Google Cloud credit pool**, development is strictly phased:
+
+1. **Phase 1 — Local Mock Mode (`SUTRA_ENV=mock`, \$0.00 Cloud Spend):** Build and test 100% of the architecture locally using Hexagonal Ports & Adapters—FastAPI WebSocket Voice Gateway, Google ADK 8-tool Decision Agent, deterministic Capability Graph (SQLite), Mock LLM / Mock Voice PCM simulator, Mock Enterprise Action APIs (Staging Portal, Jira, Tenant CRM, Mailer/Slack), Next.js PWA Voice UI, and Sutra Governance Console.
+2. **Phase 2 — Hybrid Validation (`SUTRA_ENV=hybrid`, ~\$5–\$10 Spend):** Keep local apps/DB/mock enterprise APIs, and swap in live **Vertex AI / Gemini Live API**, **Gemini 4 Hydrogen**, **Gemini 4 Neon**, and **Gemini Embeddings** to run real audio and 100-PR drift-at-scale benchmarks.
+3. **Phase 3 — Full GCP & Gemini Enterprise (`SUTRA_ENV=gcp`, ~\$35–\$60 Total Budget):** Deploy to **Cloud Run**, **Cloud SQL (PostgreSQL + `pgvector`)**, **Cloud Storage**, **BigQuery**, **Vertex AI Agent Engine**, and register Sutra inside **Gemini Enterprise** with SSO/ACL enforcement.
+
+---
+
+## Planning Documentation Suite
+
+| Document | Purpose |
+| :--- | :--- |
+| [01-ARCHITECTURE-AND-DESIGN.md](docs/01-ARCHITECTURE-AND-DESIGN.md) | System architecture, Mermaid diagrams, Hexagonal ports/adapters, SQL schemas, RBAC/ACL & DLP design, two-phase confirmation state machine, WebSocket PCM protocol, and all 8 ADK tool contracts. |
+| [02-MOCK-FIRST-DEV-PLAN.md](docs/02-MOCK-FIRST-DEV-PLAN.md) | Monorepo structure, sample PAM repo fixtures, Sprint 0–6 build roadmap, and per-sprint Definition of Done (DoD) commands on Windows. |
+| [03-TEST-AND-FEEDBACK-VALIDATION-PLAN.md](docs/03-TEST-AND-FEEDBACK-VALIDATION-PLAN.md) | Unit, Integration, Playwright E2E test suites, plus the dedicated **Reviewer Feedback Validation Matrix** (sub-second noisy Hinglish, 100-PR drift at scale, strict ACL red-teaming, spoken confirmation edge cases). |
+| [04-GCP-AND-GEMINI-ENTERPRISE-INTEGRATION.md](docs/04-GCP-AND-GEMINI-ENTERPRISE-INTEGRATION.md) | Colleague IAM & budget setup for the \$100 GCP credits, cost-guard playbook, `gcloud` provisioning, Vertex AI Agent Engine deployment, and Gemini Enterprise registration. |
+| [05-DEMO-RUNBOOK-AND-SCORING-CHECKLIST.md](docs/05-DEMO-RUNBOOK-AND-SCORING-CHECKLIST.md) | Beat-by-beat 3–5 minute live hackathon demo script, 3-tier fallback modes (live mic / WAV injector / offline mock), and final judging verification checklist. |
+
+---
+
+## Reviewer Feedback Traceability Matrix
+
+| Reviewer Feedback (`Feedback.jpeg`) | Architectural Defense | Validation Gate |
+| :--- | :--- | :--- |
+| *"Validate sub-second Hinglish performance in noisy server rooms"* | Bidirectional WebSocket PCM16 streaming (`16 kHz` in / `24 kHz` out), WebRTC noise suppression + speech-band filtering, client audio-buffer flush on barge-in, Gemini Live native audio. | `FB-01`: 25+ Hinglish/barge-in utterances across 15/10/5 dB SNR datacenter noise; `p50 TTFA ≤ 700 ms`, `p95 TTFA ≤ 950 ms`, `barge-in stop ≤ 150 ms`, `Entity F1 ≥ 0.92` at 10 dB SNR. |
+| *"Test PR-drift detection at scale"* | Async PR webhook queue + idempotent commit-SHA deduplication + Gemini 4 Neon diff-vs-doc classifier comparing code gates (`manifest.yaml`, AST/code) against Markdown docs. | `FB-02`: 100 synthetic PRs across 25 connectors (35 true drifts, 40 benign refactors, 15 synced PRs, 10 malformed/large) + 50 concurrent webhooks; `F1 ≥ 0.91`, `FPR ≤ 0.08`, `≤ ₹5/PR`. |
+| *"Keep strict ACLs"* | Two-layer defense-in-depth: **Pre-LLM Data Projection** strips `file:line`, diffs, and internal Jira notes before tool output reaches the model; **Post-LLM DLP Scanner** blocks leaked paths/code from text & TTS. | `FB-03`: 6-role × endpoint/WS/brief matrix + 15+ adversarial Hinglish/English prompt-injection & IDOR red-team tests; **0% raw code leakage** across non-dev roles. |
+| *"Spoken confirmation before client briefs"* | Server-side **Two-Phase Action Confirmation Gate** (`pending_actions` with `payload_hash` + 90s TTL). Mutating tools (`stage_pack`, `send_compat_brief`, `create_rfe_ticket`) reject direct calls with `403 CONFIRMATION_REQUIRED`. | `FB-04`: 12+ edge-case tests covering direct call block, `"Haan"` execution, `"Nahi"` abort, ambiguous Hinglish rejection, payload tampering, token replay, expiry, and barge-in invalidation. |
+
+---
+
+## Verified Local Workstation Baseline (Windows)
+
+Checked against this development machine (`D:\Sutra AI`):
+- **Git:** `2.37.2.windows.2` (initialized with `main` branch)
+- **Node.js / Package Managers:** Node `v24.19.0`, `npm 11.17.0`, `pnpm` available
+- **Python / `uv`:** `uv 0.11.26` installed (CPython `3.14.6` currently cached; **Sprint 0 will run `uv python install 3.12`** for full wheel compatibility with `google-adk`, `asyncpg`, and audio/ML packages)
+- **Docker / `gcloud`:** Not required during Phase 1 (Mock Mode uses zero-Docker SQLite + local FastAPI + Next.js). `gcloud` CLI is installed only in Phase 3, and **Cloud Build** (`gcloud builds submit`) handles container builds remotely without needing local Docker Desktop.
+
+---
+
+## Original Reference Assets Preserved in Repo Root
+
+- `1795956530957-SutraIdeaSubmissionBWG.pdf` — Official Build with Google Gemini hackathon idea submission deck (12 slides).
+- `Feedback.jpeg` — Official reviewer feedback screenshot from the organizing/evaluating team.

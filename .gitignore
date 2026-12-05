@@ -1,0 +1,54 @@
+# Python & uv
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+htmlcov/
+.coverage
+coverage.xml
+
+# Node.js / Next.js / Playwright
+node_modules/
+.next/
+out/
+dist/
+build/
+playwright-report/
+test-results/
+blob-report/
+
+# Local environment & secrets
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+service-account*.json
+credentials.json
+adc.json
+
+# Local mock databases & runtime artifacts
+*.db
+*.sqlite
+*.sqlite3
+*.sqlite3-journal
+data/artifacts/
+data/briefs/
+
+# Benchmark & temporary outputs
+tmp/
+*.tmp
+benchmarks/output/
+*.wav.tmp
+
+# OS & IDE
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/*
+!.vscode/extensions.json
+.idea/
