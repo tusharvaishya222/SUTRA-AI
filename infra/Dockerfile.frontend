@@ -1,0 +1,17 @@
+FROM node:22-alpine
+
+WORKDIR /app/frontend
+RUN corepack enable pnpm
+
+ARG NEXT_PUBLIC_BACKEND_URL=http://127.0.0.1:8000
+ARG NEXT_PUBLIC_WS_URL=ws://127.0.0.1:8000
+ENV NEXT_PUBLIC_BACKEND_URL=${NEXT_PUBLIC_BACKEND_URL}
+ENV NEXT_PUBLIC_WS_URL=${NEXT_PUBLIC_WS_URL}
+
+COPY frontend/package.json frontend/pnpm-lock.yaml ./
+RUN pnpm install --frozen-lockfile
+
+COPY frontend/ ./
+RUN pnpm build
+
+CMD ["sh", "-c", "pnpm exec next start -H 0.0.0.0 -p ${PORT:-8080}"]
