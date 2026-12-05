@@ -77,6 +77,12 @@ class CodeOwnersRouter:
         self.codeowners_path = codeowners_path
         self.rules: list[CodeOwnersRule] = self._load_rules(codeowners_path)
 
+    def reload(self, codeowners_path: Path | None = None) -> None:
+        """Reload CODEOWNERS rules from disk after a repository sync."""
+        if codeowners_path is not None:
+            self.codeowners_path = codeowners_path
+        self.rules = self._load_rules(self.codeowners_path)
+
     def _load_rules(self, path: Path) -> list[CodeOwnersRule]:
         if not path.is_file():
             return [

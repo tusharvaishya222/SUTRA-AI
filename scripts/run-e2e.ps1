@@ -1,5 +1,9 @@
 param(
-    [switch]$SkipBuild
+    [switch]$SkipBuild,
+    [switch]$DevServer,
+    [int]$FrontendPort = 3000,
+    [int]$BackendPort = 8000,
+    [int]$MockPort = 8010
 )
 
 $ErrorActionPreference = "Stop"
@@ -12,8 +16,10 @@ Write-Host "1. Seeding SQLite database for E2E..."
 uv run --directory $BackendDir python -m app.seed
 if ($LASTEXITCODE -ne 0) { throw "Seed failed" }
 
-if (-not $SkipBuild) {
+if (-not $SkipBuild -and -not $DevServer) {
     Write-Host "2. Building Next.js frontend..."
+    $env:NEXT_PUBLIC_BACKEND_URL = "http://127.0.0.1:$BackendPort"
+    $env:NEXT_PUBLIC_WS_URL = "ws://127.0.0.1:$BackendPort"
     pnpm --dir $FrontendDir build
     if ($LASTEXITCODE -ne 0) { throw "Frontend build failed" }
 }
@@ -38,20 +44,28 @@ function Wait-HttpReady([string]$Url, [int]$TimeoutSec = 30) {
 }
 
 try {
-    $env:MOCK_SERVICES_URL = "http://127.0.0.1:8010"
+    $env:MOCK_SERVICES_URL = "http://127.0.0.1:$MockPort"
+    $env:NEXT_PUBLIC_BACKEND_URL = "http://127.0.0.1:$BackendPort"
+    $env:NEXT_PUBLIC_WS_URL = "ws://127.0.0.1:$BackendPort"
+    $env:E2E_BASE_URL = "http://127.0.0.1:$FrontendPort"
+    $env:E2E_MOCK_URL = "http://127.0.0.1:$MockPort"
 
-    Write-Host "3. Starting mock-services (127.0.0.1:8010)..."
-    $MockProc = Start-Process -FilePath "uv" -ArgumentList "run --directory `"$MockDir`" uvicorn app.main:app --host 127.0.0.1 --port 8010" -PassThru -WindowStyle Hidden
+    Write-Host "3. Starting mock-services (127.0.0.1:$MockPort)..."
+    $MockProc = Start-Process -FilePath "uv" -ArgumentList "run --directory `"$MockDir`" uvicorn app.main:app --host 127.0.0.1 --port $MockPort" -PassThru -WindowStyle Hidden
 
-    Write-Host "4. Starting backend (127.0.0.1:8000)..."
-    $BackendProc = Start-Process -FilePath "uv" -ArgumentList "run --directory `"$BackendDir`" uvicorn app.main:app --host 127.0.0.1 --port 8000" -PassThru -WindowStyle Hidden
+    Write-Host "4. Starting backend (127.0.0.1:$BackendPort)..."
+    $BackendProc = Start-Process -FilePath "uv" -ArgumentList "run --directory `"$BackendDir`" uvicorn app.main:app --host 127.0.0.1 --port $BackendPort" -PassThru -WindowStyle Hidden
 
-    Write-Host "5. Starting frontend (127.0.0.1:3000)..."
-    $FrontendProc = Start-Process -FilePath "pnpm.cmd" -ArgumentList "--dir `"$FrontendDir`" exec next start -H 127.0.0.1 -p 3000" -PassThru -WindowStyle Hidden
+    Write-Host "5. Starting frontend (127.0.0.1:$FrontendPort)..."
+    if ($DevServer) {
+        $FrontendProc = Start-Process -FilePath "pnpm.cmd" -ArgumentList "--dir `"$FrontendDir`" exec next dev -H 127.0.0.1 -p $FrontendPort" -PassThru -WindowStyle Hidden
+    } else {
+        $FrontendProc = Start-Process -FilePath "pnpm.cmd" -ArgumentList "--dir `"$FrontendDir`" exec next start -H 127.0.0.1 -p $FrontendPort" -PassThru -WindowStyle Hidden
+    }
 
-    Wait-HttpReady "http://127.0.0.1:8010/healthz" 30
-    Wait-HttpReady "http://127.0.0.1:8000/healthz" 30
-    Wait-HttpReady "http://127.0.0.1:3000" 30
+    Wait-HttpReady "http://127.0.0.1:$MockPort/healthz" 30
+    Wait-HttpReady "http://127.0.0.1:$BackendPort/healthz" 30
+    Wait-HttpReady "http://127.0.0.1:$FrontendPort" 45
 
     Write-Host "6. Running Playwright E2E suite..."
     $env:NODE_PATH = Join-Path $FrontendDir "node_modules"

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { CapabilityMatrixTable } from "@/components/CapabilityMatrixTable";
 import { DriftAlertsPanel } from "@/components/DriftAlertsPanel";
+import { GitHubRepoSyncPanel } from "@/components/GitHubRepoSyncPanel";
 import { LiveMetricsHud } from "@/components/LiveMetricsHud";
 import { ReviewQueuePanel } from "@/components/ReviewQueuePanel";
 import { RoleSwitcherBanner } from "@/components/RoleSwitcherBanner";
@@ -11,16 +12,20 @@ import {
   fetchCapabilities,
   fetchDriftAlerts,
   fetchMetricsHud,
+  fetchRepoStatus,
   fetchReviewQueue,
   fixDriftAlert,
   ignoreDriftAlert,
   rejectReviewItem,
+  syncGitHubRepo,
+  triggerNativeGitHubPrWebhook,
   triggerPrWebhook,
 } from "@/lib/api-client";
 import type {
   CapabilityItem,
   DriftAlertItem,
   HudMetrics,
+  RepoSyncStatus,
   ReviewQueueItem,
   Role,
 } from "@/lib/types";
@@ -35,15 +40,18 @@ export default function ConsolePage() {
   const [driftAlerts, setDriftAlerts] = useState<DriftAlertItem[]>([]);
   const [reviewItems, setReviewItems] = useState<ReviewQueueItem[]>([]);
   const [metrics, setMetrics] = useState<HudMetrics | null>(null);
+  const [repoStatus, setRepoStatus] = useState<RepoSyncStatus | null>(null);
+  const [syncingRepo, setSyncingRepo] = useState<boolean>(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
   const loadAll = useCallback(async () => {
     try {
-      const [capData, driftData, revData, hudData] = await Promise.all([
+      const [capData, driftData, revData, hudData, repoData] = await Promise.all([
         fetchCapabilities(role, product, connector),
         fetchDriftAlerts(role),
         fetchReviewQueue(role),
         fetchMetricsHud(role),
+        fetchRepoStatus(role),
       ]);
       setCapabilities(capData.items);
       setCanViewProv(capData.can_view_code_provenance);
@@ -51,6 +59,7 @@ export default function ConsolePage() {
       setDriftAlerts(driftData.items);
       setReviewItems(revData);
       setMetrics(hudData);
+      setRepoStatus(repoData);
     } catch (err) {
       setStatusMessage(err instanceof Error ? err.message : "Failed to load console data");
     }
@@ -84,6 +93,51 @@ export default function ConsolePage() {
     await loadAll();
   };
 
+  const handleSyncRepo = async (repoUrl: string, branch: string) => {
+    setSyncingRepo(true);
+    try {
+      const synced = await syncGitHubRepo(
+        role,
+        repoUrl,
+        branch,
+        repoUrl.toLowerCase().includes("openbao/openbao")
+      );
+      setRepoStatus(synced);
+      setStatusMessage(
+        `Synced ${synced.repo_slug} (${synced.capabilities_count} capabilities indexed).`
+      );
+      await loadAll();
+    } catch (err) {
+      setStatusMessage(err instanceof Error ? err.message : "GitHub repo sync failed");
+    } finally {
+      setSyncingRepo(false);
+    }
+  };
+
+  const handleNativeGitHubPr = async (repoFullName: string) => {
+    const prNumber = 1400 + Math.floor(Math.random() * 500);
+    await triggerNativeGitHubPrWebhook({
+      prNumber,
+      commitSha: `gh-native-${prNumber}`,
+      repoFullName,
+      title: `feat(oracle): gate pdb_reconcile to v3.9+ (PR #${prNumber})`,
+      diffText: [
+        "diff --git a/internal/builtin/database/oracle/oracle.go b/internal/builtin/database/oracle/oracle.go",
+        "--- a/internal/builtin/database/oracle/oracle.go",
+        "+++ b/internal/builtin/database/oracle/oracle.go",
+        "@@ -90,4 +90,6 @@",
+        '+// min_version: "v3.9" required for pdb_reconcile',
+        '+if pluginVersion < "v3.9" { return fmt.Errorf("PDB reconcile requires v3.9+") }',
+      ].join("\n"),
+      docExcerpt:
+        "Docs claim Oracle 19c PDB reconcile works in v3.8; PR diff gates it to v3.9.",
+    });
+    setStatusMessage(
+      `Processed native GitHub pull_request webhook #${prNumber} from ${repoFullName}.`
+    );
+    await loadAll();
+  };
+
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100">
       <RoleSwitcherBanner
@@ -98,6 +152,14 @@ export default function ConsolePage() {
             {statusMessage}
           </div>
         )}
+
+        <GitHubRepoSyncPanel
+          role={role}
+          status={repoStatus}
+          syncing={syncingRepo}
+          onSyncRepo={handleSyncRepo}
+          onSendNativePrWebhook={handleNativeGitHubPr}
+        />
 
         <div className="grid gap-5 lg:grid-cols-3">
           <div className="lg:col-span-2">

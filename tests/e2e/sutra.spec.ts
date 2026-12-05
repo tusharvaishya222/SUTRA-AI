@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-const MOCK_URL = "http://127.0.0.1:8010";
+const MOCK_URL = process.env.E2E_MOCK_URL ?? "http://127.0.0.1:8010";
 
 test.describe("Sutra End-to-End Journeys (E2E-01 to E2E-05)", () => {
   test("E2E-01: Hero FinBank Hinglish + Barge-In + Spoken Haan + Brief Viewer", async ({
@@ -47,7 +47,9 @@ test.describe("Sutra End-to-End Journeys (E2E-01 to E2E-05)", () => {
     await expect(briefLink).toBeVisible({ timeout: 10000 });
     await briefLink.click();
 
-    await expect(page.getByTestId("verified-brief-card")).toBeVisible();
+    await expect(page.getByTestId("verified-brief-card")).toBeVisible({
+      timeout: 15000,
+    });
     const briefCardText = await page
       .getByTestId("verified-brief-card")
       .innerText();
@@ -179,5 +181,61 @@ test.describe("Sutra End-to-End Journeys (E2E-01 to E2E-05)", () => {
     await expect(page.getByTestId("matrix-provenance-footer")).toContainText(
       "scram.go:"
     );
+  });
+
+  test("E2E-06: Naive User Query + GitHub Repo Sync RBAC + Native GitHub PR Webhook", async ({
+    page,
+    request,
+  }) => {
+    await request.post(`${MOCK_URL}/inspection/reset`);
+
+    await page.goto("/voice");
+    await expect(page.getByText(/WebSocket Connected/i)).toBeVisible({
+      timeout: 15000,
+    });
+
+    // Naive user asks about an unsupported database ("QuantumDB") -> unverified + CODEOWNERS RFE
+    await page
+      .getByTestId("utterance-input")
+      .fill("Kya OpenBao QuantumDB support karta hai?");
+    await page.getByTestId("send-utterance-btn").click();
+    await expect(page.getByTestId("voice-transcript")).toContainText(
+      /verified nahi hai/i
+    );
+    await expect(page.getByTestId("confirmation-card")).toBeVisible();
+    await page.getByTestId("confirm-haan").click();
+    await expect(page.getByTestId("voice-transcript")).toContainText(
+      /execute ho gaya/i
+    );
+
+    const state = await (await request.get(`${MOCK_URL}/inspection/state`)).json();
+    expect(state.rfe_tickets_count).toBe(1);
+
+    // On /console, Support Engineer cannot sync repos or send webhooks
+    await page.goto("/console");
+    await expect(page.getByTestId("github-repo-sync-panel")).toBeVisible();
+    await expect(page.getByTestId("repo-sync-locked-banner")).toBeVisible();
+    await expect(page.getByTestId("sync-repo-btn")).toBeHidden();
+
+    // Switch to Core Dev -> sync GitHub repo & send native GitHub pull_request webhook
+    await page.getByTestId("role-selector").selectOption("core_dev");
+    await expect(page.getByTestId("sync-repo-btn")).toBeVisible();
+    await page.getByTestId("sync-repo-btn").click();
+    await expect(page.getByText(/Synced openbao\/openbao/i)).toBeVisible({
+      timeout: 15000,
+    });
+
+    await page.getByTestId("native-gh-pr-btn").click();
+    await expect(
+      page.getByText(/Processed native GitHub pull_request webhook/i)
+    ).toBeVisible();
+    const oracleCard = page
+      .locator('[data-testid^="drift-card-"]', { hasText: "oracle-connector" })
+      .first();
+    await expect(oracleCard).toBeVisible();
+    await oracleCard.locator('[data-testid^="fix-drift-"]').click();
+    await expect(
+      page.getByText(/oracle-connector · doc_fixed/i).first()
+    ).toBeVisible();
   });
 });

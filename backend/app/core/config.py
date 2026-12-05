@@ -23,6 +23,8 @@ class Settings(BaseSettings):
 
     sutra_jwt_secret: str = "dev-local-jwt-secret-change-me"
     github_webhook_secret: str = "dev-local-webhook-secret"
+    github_token: str = ""
+    default_github_repo_url: str = "https://github.com/openbao/openbao.git"
     confirmation_ttl_seconds: int = 90
     max_voice_session_sec: int = 300
     max_daily_drift_llm_calls: int = 250

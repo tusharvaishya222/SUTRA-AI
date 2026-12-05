@@ -18,7 +18,7 @@ try {
     $MockProc = Start-Process -FilePath "uv" -ArgumentList "run --directory `"$MockDir`" uvicorn app.main:app --host 127.0.0.1 --port 8010" -PassThru
 
     Write-Host "3. Launching backend & WS gateway on http://127.0.0.1:8000..."
-    $BackendProc = Start-Process -FilePath "uv" -ArgumentList "run --directory `"$BackendDir`" uvicorn app.main:app --host 127.0.0.1 --port 8000" -PassThru
+    $BackendProc = Start-Process -FilePath "uv" -ArgumentList "run --directory `"$BackendDir`" uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload" -PassThru
 
     Write-Host "4. Launching Next.js PWA on http://127.0.0.1:3000..."
     $FrontendProc = Start-Process -FilePath "pnpm.cmd" -ArgumentList "--dir `"$FrontendDir`" dev" -PassThru

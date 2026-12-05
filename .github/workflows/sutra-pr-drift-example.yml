@@ -1,0 +1,63 @@
+# Example GitHub Action for any target repository (e.g., an openbao/openbao fork)
+# to push real merged PR diffs to Sutra's /api/webhooks/github/pr endpoint.
+name: Sutra PR Drift Sync (Target Repo Example)
+
+on:
+  pull_request:
+    types: [closed]
+
+jobs:
+  notify-sutra-drift:
+    if: github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Send signed PR diff to Sutra
+        env:
+          SUTRA_BACKEND_URL: ${{ secrets.SUTRA_BACKEND_URL }}
+          SUTRA_WEBHOOK_SECRET: ${{ secrets.SUTRA_WEBHOOK_SECRET }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          COMMIT_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+          REPO_FULL_NAME: ${{ github.repository }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          if [ -z "$SUTRA_BACKEND_URL" ]; then
+            echo "Skipping: SUTRA_BACKEND_URL secret not configured."
+            exit 0
+          fi
+          git diff HEAD~1 HEAD > pr.diff || true
+          python3 - <<'PY'
+          import hashlib, hmac, json, os, urllib.request
+          diff_text = open("pr.diff", encoding="utf-8", errors="ignore").read()[:15000]
+          payload = {
+              "action": "closed",
+              "number": int(os.environ["PR_NUMBER"]),
+              "pull_request": {
+                  "number": int(os.environ["PR_NUMBER"]),
+                  "merged": True,
+                  "merge_commit_sha": os.environ["COMMIT_SHA"],
+                  "title": os.environ["PR_TITLE"],
+              },
+              "repository": {"full_name": os.environ["REPO_FULL_NAME"]},
+              "diff_text": diff_text,
+          }
+          body = json.dumps(payload).encode("utf-8")
+          sig = "sha256=" + hmac.new(
+              os.environ["SUTRA_WEBHOOK_SECRET"].encode("utf-8"), body, hashlib.sha256
+          ).hexdigest()
+          req = urllib.request.Request(
+              os.environ["SUTRA_BACKEND_URL"].rstrip("/") + "/api/webhooks/github/pr",
+              data=body,
+              headers={
+                  "Content-Type": "application/json",
+                  "X-GitHub-Event": "pull_request",
+                  "X-Hub-Signature-256": sig,
+              },
+              method="POST",
+          )
+          with urllib.request.urlopen(req, timeout=15) as resp:
+              print(resp.read().decode("utf-8"))
+          PY

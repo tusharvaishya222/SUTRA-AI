@@ -19,6 +19,7 @@ _PERMISSION_ROLES: dict[str, frozenset[str]] = {
     "fix_drift": DEV_ROLES,
     "ignore_drift": frozenset({"security_lead"}),
     "approve_review": frozenset({"security_lead"}),
+    "sync_repo": DEV_ROLES,
     "stage_pack": VALID_ROLES - {"partner_tech"},
     "send_compat_brief": VALID_ROLES,
     "create_rfe_ticket": VALID_ROLES - {"partner_tech"},

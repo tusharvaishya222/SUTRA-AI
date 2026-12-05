@@ -3,6 +3,7 @@ import type {
   CapabilityItem,
   DriftAlertItem,
   HudMetrics,
+  RepoSyncStatus,
   ReviewQueueItem,
   Role,
 } from "./types";
@@ -169,6 +170,75 @@ export async function triggerPrWebhook(payload: {
   });
   if (!resp.ok) {
     throw new Error(`Webhook simulation failed: ${resp.status}`);
+  }
+  return resp.json();
+}
+
+export async function fetchRepoStatus(role: Role): Promise<RepoSyncStatus> {
+  const resp = await fetch(`${BACKEND_URL}/api/console/repo-status`, {
+    headers: roleHeaders(role),
+  });
+  if (!resp.ok) {
+    throw new Error(`Failed to fetch repo status: ${resp.status}`);
+  }
+  return resp.json();
+}
+
+export async function syncGitHubRepo(
+  role: Role,
+  repoUrl: string,
+  branch = "main",
+  skipNetwork = false
+): Promise<RepoSyncStatus> {
+  const resp = await fetch(`${BACKEND_URL}/api/console/sync-repo`, {
+    method: "POST",
+    headers: roleHeaders(role),
+    body: JSON.stringify({
+      repo_url: repoUrl,
+      branch,
+      skip_network: skipNetwork,
+    }),
+  });
+  if (!resp.ok) {
+    const errBody = await resp.json().catch(() => ({}));
+    throw new Error(errBody.detail ?? `Repo sync failed: ${resp.status}`);
+  }
+  return resp.json();
+}
+
+export async function triggerNativeGitHubPrWebhook(payload: {
+  prNumber: number;
+  commitSha: string;
+  repoFullName: string;
+  title: string;
+  diffText: string;
+  docExcerpt?: string;
+}): Promise<Record<string, unknown>> {
+  const resp = await fetch(`${BACKEND_URL}/api/webhooks/github/pr`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-GitHub-Event": "pull_request",
+    },
+    body: JSON.stringify({
+      action: "closed",
+      number: payload.prNumber,
+      pull_request: {
+        number: payload.prNumber,
+        merged: true,
+        merge_commit_sha: payload.commitSha,
+        title: payload.title,
+        diff_url: `https://github.com/${payload.repoFullName}/pull/${payload.prNumber}.diff`,
+      },
+      repository: {
+        full_name: payload.repoFullName,
+      },
+      diff_text: payload.diffText,
+      doc_excerpt: payload.docExcerpt ?? "",
+    }),
+  });
+  if (!resp.ok) {
+    throw new Error(`Native GitHub PR webhook failed: ${resp.status}`);
   }
   return resp.json();
 }

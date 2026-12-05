@@ -237,9 +237,13 @@ def test_acl_edge_cases_and_permission_matrix() -> None:
     assert_permission(support, "stage_pack")
     assert_permission(partner, "send_compat_brief")
     assert_permission(dev, "fix_drift")
+    assert_permission(dev, "sync_repo")
+    assert_permission(lead, "sync_repo")
     assert_permission(lead, "approve_review")
     assert_permission(lead, "ignore_drift")
 
+    with pytest.raises(PermissionDeniedError):
+        assert_permission(support, "sync_repo")
     with pytest.raises(PermissionDeniedError):
         assert_permission(partner, "stage_pack")
     with pytest.raises(PermissionDeniedError):

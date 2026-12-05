@@ -1,0 +1,54 @@
+name: Sutra CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  backend-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+      - name: Install backend dependencies
+        working-directory: backend
+        run: uv sync --frozen
+      - name: Lint Python
+        working-directory: backend
+        run: uv run ruff check app ../tests
+      - name: Run unit, integration, security & benchmark tests
+        working-directory: backend
+        run: uv run pytest -c pyproject.toml -v ../tests
+      - name: Verify 100% security core coverage
+        working-directory: backend
+        run: >
+          uv run pytest -c pyproject.toml
+          --cov=app.core.auth
+          --cov=app.core.acl
+          --cov=app.core.confirmation
+          --cov=app.core.dlp
+          --cov-report=term-missing
+          ../tests/unit ../tests/security
+
+  frontend-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: pnpm install --frozen-lockfile
+      - name: Run Vitest unit tests
+        working-directory: frontend
+        run: pnpm test

@@ -20,6 +20,7 @@ from app.adapters.mock.memory_vector import InMemoryVectorStore
 from app.adapters.mock.sqlite_store import SQLiteCapabilityStore
 from app.adapters.mock.voice_mock import MockLiveVoiceProvider
 from app.agent.codeowners import CodeOwnersRouter
+from app.agent.github_repo_sync import GitHubRepoSyncService
 from app.agent.knowledge_builder import KnowledgeBuilder
 from app.core.config import Settings, get_settings
 from app.core.confirmation import ConfirmationGate
@@ -41,6 +42,7 @@ class SutraContainer:
     confirmation_gate: ConfirmationGate
     codeowners: CodeOwnersRouter
     knowledge_builder: KnowledgeBuilder
+    repo_sync: GitHubRepoSyncService
     voice_provider: VoiceSessionProvider
     telemetry_sink: BigQueryTelemetrySink | None = None
 
@@ -96,6 +98,14 @@ def build_container(
         vectors=vectors,
         max_daily_llm_calls=cfg.max_daily_drift_llm_calls,
     )
+    repo_sync = GitHubRepoSyncService(
+        store=store,
+        knowledge_builder=kb,
+        codeowners=codeowners,
+        default_repo_dir=resolved_repo,
+        cache_root=root / ".cache" / "synced-repos",
+        default_repo_url=cfg.default_github_repo_url,
+    )
 
     telemetry_sink: BigQueryTelemetrySink | None = None
     if cfg.sutra_env == "gcp" and cfg.google_cloud_project:
@@ -111,6 +121,7 @@ def build_container(
         confirmation_gate=gate,
         codeowners=codeowners,
         knowledge_builder=kb,
+        repo_sync=repo_sync,
         voice_provider=None,  # type: ignore[arg-type]
         telemetry_sink=telemetry_sink,
     )

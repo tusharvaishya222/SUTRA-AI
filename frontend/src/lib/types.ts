@@ -108,3 +108,15 @@ export interface VoiceTurnMessage {
   provenance_dev?: string[];
   brief_url?: string;
 }
+
+export interface RepoSyncStatus {
+  repo_slug: string;
+  repo_url: string;
+  branch: string;
+  last_synced_at: string | null;
+  capabilities_count: number;
+  codeowners_rules_count: number;
+  synced_files_count: number;
+  webhook_endpoint: string;
+  local_path?: string;
+}

@@ -6,6 +6,7 @@ import json
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from pydantic import BaseModel
 
 from app.core.acl import (
     assert_permission,
@@ -19,8 +20,59 @@ from app.core.telemetry import summarize_hud_metrics
 router = APIRouter(prefix="/api/console", tags=["console"])
 
 
+class SyncRepoRequest(BaseModel):
+    repo_url: str
+    branch: str = "main"
+    skip_network: bool = False
+
+
 def _container(request: Request) -> SutraContainer:
     return request.app.state.container
+
+
+@router.get("/repo-status")
+async def get_repo_status(
+    request: Request,
+    user_ctx: Annotated[UserContext, Depends(get_current_user)],
+) -> dict[str, Any]:
+    container = _container(request)
+    status_data = container.repo_sync.get_status(
+        include_local_path=user_ctx.can_view_code_provenance
+    )
+    return {"role": user_ctx.role, **status_data}
+
+
+@router.post("/sync-repo")
+async def sync_github_repo(
+    body: SyncRepoRequest,
+    request: Request,
+    user_ctx: Annotated[UserContext, Depends(get_current_user)],
+) -> dict[str, Any]:
+    assert_permission(user_ctx, "sync_repo")
+    container = _container(request)
+    try:
+        synced = await container.repo_sync.sync_repo(
+            repo_url=body.repo_url,
+            branch=body.branch,
+            skip_network=body.skip_network,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+    await container.store.append_audit_log(
+        {
+            "session_id": "console",
+            "user_id": user_ctx.user_id,
+            "user_role": user_ctx.role,
+            "event_type": "github_repo_synced",
+            "details_json": {
+                "repo_slug": synced["repo_slug"],
+                "branch": synced["branch"],
+                "capabilities_count": synced["capabilities_count"],
+            },
+        }
+    )
+    return {"role": user_ctx.role, **synced}
 
 
 @router.get("/capabilities")
