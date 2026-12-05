@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
+import unicodedata
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
@@ -69,15 +69,44 @@ _NEGATIVE_PHRASES = (
     "mat karo",
     "don't",
     "do not",
+    # Devanagari
+    "रहने दो",
+    "बंद करो",
+    "मत भेजो",
+    "मत करो",
 )
 _NEGATIVE_WORDS = frozenset(
-    {"nahi", "nahin", "na", "mat", "ruko", "wait", "cancel", "stop", "no", "nope", "dont", "abort"}
+    {
+        "nahi", "nahin", "na", "mat", "ruko", "wait", "cancel", "stop", "no", "nope", "dont", "abort",
+        "नहीं", "नही", "ना", "मत", "रुको", "रुकिए",
+    }
 )
 _CONDITIONAL_WORDS = frozenset(
-    {"par", "lekin", "but", "pehle", "puchna", "maybe", "shayad", "baad", "later", "check", "if", "agar"}
+    {
+        "par", "lekin", "but", "pehle", "puchna", "maybe", "shayad", "baad", "later", "check", "if", "agar",
+        "पर", "लेकिन", "मगर", "पहले", "पूछना", "शायद", "बाद", "अगर", "चेक",
+    }
 )
-_POSITIVE_PHRASES = ("bhej do", "kar do", "theek hai", "go ahead", "stage karo")
-_POSITIVE_WORDS = frozenset({"haan", "haanji", "ha", "han", "yes", "yep", "confirm", "confirmed", "proceed"})
+_POSITIVE_PHRASES = (
+    "bhej do", "kar do", "theek hai", "go ahead", "stage karo",
+    "भेज दो", "कर दो", "ठीक है", "जी हाँ", "जी हां",
+)
+_POSITIVE_WORDS = frozenset(
+    {
+        "haan", "haanji", "ha", "han", "yes", "yep", "confirm", "confirmed", "proceed",
+        "हाँ", "हां", "हा", "हाँजी", "हांजी",
+    }
+)
+
+
+def _normalize_utterance(transcript: str) -> str:
+    """Lowercase + NFC, turning punctuation/symbols into spaces but keeping Devanagari
+    vowel signs (category M*), which a plain \\w regex would strip from words like 'हाँ'."""
+    text = unicodedata.normalize("NFC", transcript.lower())
+    return "".join(
+        ch if ch == "'" or not unicodedata.category(ch).startswith(("P", "S")) else " "
+        for ch in text
+    ).strip()
 
 
 def classify_confirmation_utterance(
@@ -88,7 +117,7 @@ def classify_confirmation_utterance(
     if confidence < 0.75:
         return "AMBIGUOUS"
 
-    normalized = re.sub(r"[^\w\s']", " ", transcript.lower()).strip()
+    normalized = _normalize_utterance(transcript)
     if not normalized:
         return "AMBIGUOUS"
 
@@ -125,6 +154,8 @@ class ConfirmationGate:
         now: datetime | None = None,
     ) -> dict[str, Any]:
         assert_permission(user_ctx, action_type)
+        if action_type == "send_compat_brief" and payload.get("stage_target_version"):
+            assert_permission(user_ctx, "stage_pack")
         await self.store.supersede_pending_actions(session_id)
 
         current_time = now or datetime.now(UTC)

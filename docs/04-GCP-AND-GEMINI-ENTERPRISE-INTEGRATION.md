@@ -2,6 +2,9 @@
 
 This runbook details how to transition Sutra from **Mock Mode (`SUTRA_ENV=mock`)** to **Hybrid Validation (`SUTRA_ENV=hybrid`)** and **Full Google Cloud + Gemini Enterprise (`SUTRA_ENV=gcp`)** using your colleague's **\$100 GCP credits** and **Gemini Enterprise access**, while keeping total hackathon spend safely within **\$35–\$60**.
 
+> [!NOTE]
+> **Scope update (5 Dec 2026):** the submission uses **Gemini Live on Vertex AI only** plus minimal Cloud Run hosting. Gemini Enterprise registration, Agent Engine, Cloud SQL, BigQuery and GCS below are **not** part of the submission. See [06-GEMINI-LIVE-STATUS-M1-M2.md](06-GEMINI-LIVE-STATUS-M1-M2.md).
+
 > [!IMPORTANT]
 > **Real vs. Permanent Mock Boundary in GCP:**
 > - **Real integrations in Phase 2/3:** **`openbao/openbao`** (or team GitHub fork PR webhooks), **Google Cloud** (Vertex AI / Gemini Live, Gemini 4 Hydrogen, Gemini 4 Neon, Gemini Embeddings, Cloud Run, Cloud SQL `pgvector`, GCS, BigQuery, Secret Manager, Vertex AI Agent Engine), and **Gemini Enterprise**.

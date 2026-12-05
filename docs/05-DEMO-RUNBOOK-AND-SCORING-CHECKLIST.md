@@ -2,6 +2,9 @@
 
 This runbook aligns the live 3–5 minute hackathon presentation directly with Slide 11 (*"WHAT OUR DEMO SHOWS"*) and the four reviewer feedback priorities (`Feedback.jpeg`).
 
+> [!NOTE]
+> **Verified flow (M2, 5 Dec 2026):** the real-mic rehearsal that passed on Gemini Live, its launch script (`scripts/start-rehearsal.ps1`) and measured numbers are in [06-GEMINI-LIVE-STATUS-M1-M2.md](06-GEMINI-LIVE-STATUS-M1-M2.md). Use it for the 1–2 minute recording; the GCP warm-up steps below apply only once M3 hosting is approved.
+
 ---
 
 ## 1. Pre-Demo Warmup (15 Minutes Before Judging)

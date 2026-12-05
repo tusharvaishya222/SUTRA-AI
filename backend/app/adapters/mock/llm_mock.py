@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from app.core.entities import extract_entities_deterministic
 from app.ports.ai import DriftClassification
 
 _VERSION_RE = re.compile(r"\bv\d+\.\d+\b", re.IGNORECASE)
@@ -13,41 +14,6 @@ _CAPABILITY_GATE_RE = re.compile(
     r"ed25519_ca|tls_min_version|acl_user_rotation|token_rotation|strict_cidr_otp|"
     r"mtls_strict|fmt\.Errorf)",
     re.IGNORECASE,
-)
-
-
-_UNVERIFIED_DB_KEYWORDS: tuple[tuple[str, str, str], ...] = (
-    ("aurora dsql", "Aurora DSQL", "aurora-dsql-connector"),
-    ("aurora", "Aurora", "aurora-connector"),
-    ("mongodb", "MongoDB", "mongodb-connector"),
-    ("mongo", "MongoDB", "mongodb-connector"),
-    ("dynamodb", "DynamoDB", "dynamodb-connector"),
-    ("snowflake", "Snowflake", "snowflake-connector"),
-    ("spanner", "Cloud Spanner", "spanner-connector"),
-    ("clickhouse", "ClickHouse", "clickhouse-connector"),
-    ("neo4j", "Neo4j", "neo4j-connector"),
-    ("mariadb", "MariaDB", "mariadb-connector"),
-    ("sqlite", "SQLite", "sqlite-connector"),
-    ("redis", "Redis", "redis-connector"),
-    ("kafka", "Kafka", "kafka-connector"),
-    ("elasticsearch", "Elasticsearch", "elasticsearch-connector"),
-    ("yugabyte", "YugabyteDB", "yugabyte-connector"),
-    ("tidb", "TiDB", "tidb-connector"),
-    ("sql server", "SQL Server", "mssql-connector"),
-    ("mssql", "SQL Server", "mssql-connector"),
-)
-_GENERIC_DB_TOKEN_RE = re.compile(
-    r"\b([A-Za-z][A-Za-z0-9_-]{1,24}(?:db|sql|mq|cache))\b", re.IGNORECASE
-)
-_PG_IMPLICIT_HINTS = (
-    "scram",
-    "md5",
-    "tls",
-    "v3.8",
-    "v3.9",
-    "reconcile",
-    "field note",
-    "workaround",
 )
 
 
@@ -171,96 +137,4 @@ class MockLLMProvider:
         )
 
     async def extract_entities(self, text: str) -> dict[str, Any]:
-        low = text.lower()
-        product: str | None = None
-        connector: str | None = None
-        unverified_fallback = False
-        if "pg" in low or "postgres" in low:
-            product, connector = "PostgreSQL 16", "pg-connector"
-        elif "oracle" in low or "pdb" in low:
-            product, connector = "Oracle 19c", "oracle-connector"
-        elif "mysql" in low:
-            product, connector = "MySQL 8", "mysql-connector"
-        elif "cassandra" in low:
-            product, connector = "Cassandra 4", "cassandra-connector"
-        elif "valkey" in low:
-            product, connector = "Valkey 7", "valkey-connector"
-        elif "influx" in low:
-            product, connector = "InfluxDB 2", "influxdb-connector"
-        elif "cockroach" in low:
-            product, connector = "CockroachDB 24", "cockroach-connector"
-        elif "ssh" in low:
-            product, connector = "Linux SSH", "ssh-connector"
-        else:
-            unverified_fallback = False
-            for kw, prod_name, conn_name in _UNVERIFIED_DB_KEYWORDS:
-                if kw in low:
-                    product, connector = prod_name, conn_name
-                    unverified_fallback = True
-                    break
-            if product is None:
-                generic_match = _GENERIC_DB_TOKEN_RE.search(text)
-                if generic_match and generic_match.group(1).lower() != "openbao":
-                    raw_name = generic_match.group(1)
-                    slug = re.sub(r"[^a-z0-9]+", "-", raw_name.lower()).strip("-")
-                    product = raw_name
-                    connector = f"{slug}-connector"
-                    unverified_fallback = True
-                elif any(hint in low for hint in _PG_IMPLICIT_HINTS):
-                    product, connector = "PostgreSQL 16", "pg-connector"
-                else:
-                    product, connector = "Unverified Target", "unknown-connector"
-                    unverified_fallback = True
-
-        auth_mode: str | None = None
-        if "scram" in low:
-            auth_mode = "scram-sha-256"
-        elif "caching_sha2" in low or ("mysql" in low and "sha2" in low):
-            auth_mode = "caching_sha2_password"
-        elif "bearer" in low or "token" in low:
-            auth_mode = "bearer_token_v2"
-        elif "kerberos" in low or "fips" in low:
-            auth_mode = "kerberos_fips"
-        elif "reconcile" in low or "out-of-sync" in low:
-            auth_mode = "pdb" if product == "Oracle 19c" else "default"
-        elif "pdb" in low:
-            auth_mode = "pdb"
-        elif "ed25519" in low or ("ssh" in low and product == "Linux SSH"):
-            auth_mode = "ed25519_ca"
-        elif "ssh" in low:
-            auth_mode = "ssh_key"
-        elif "tls_acl" in low or ("valkey" in low and ("acl" in low or "tls" in low)):
-            auth_mode = "tls_acl"
-        elif "cassandra" in low and "tls" in low:
-            auth_mode = "tls_verify"
-        elif "md5" in low or "tls" in low:
-            auth_mode = "md5_tls"
-        if auth_mode is None and unverified_fallback:
-            auth_mode = "unknown"
-
-        capability_key = "rotate_password"
-        if "reconcile" in low or "out-of-sync" in low:
-            capability_key = "reconcile_out_of_sync"
-        elif "ssh" in low and ("key" in low or "ca" in low or "cert" in low):
-            capability_key = "ssh_key_rotate"
-
-        tenant_id = "finbank"
-        for cand in ("finbank", "acmebank", "metrotel", "induspay"):
-            if cand in low:
-                tenant_id = cand
-                break
-
-        language = (
-            "hi-Latn"
-            if any(w in low for w in ("chalega", "hai", "ruko", "haan", "nahi", "karun", "batao", "pe"))
-            else "en"
-        )
-
-        return {
-            "product": product,
-            "connector": connector,
-            "capability_key": capability_key,
-            "auth_mode": auth_mode,
-            "tenant_id": tenant_id,
-            "language": language,
-        }
+        return extract_entities_deterministic(text)

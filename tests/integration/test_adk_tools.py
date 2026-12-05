@@ -72,10 +72,13 @@ async def test_adk_agent_and_all_8_tools_end_to_end(tmp_path: Path) -> None:
         support_kit = SutraToolkit(container=container, user_ctx=support_ctx, session_id="sess-1")
         dev_kit = SutraToolkit(container=container, user_ctx=dev_ctx, session_id="sess-dev")
 
-        # 1. Verify ADK Agent instantiation registers all 9 tools (8 core + propose_action)
+        # 1. The model sees 7 tools: reads + propose/execute. The three mutators
+        #    (stage_pack, send_compat_brief, create_rfe_ticket) are not exposed directly.
         adk_agent = create_sutra_adk_agent(support_kit)
         assert isinstance(adk_agent, Agent)
-        assert len(adk_agent.tools) == 9
+        names = {t.__name__ for t in adk_agent.tools}
+        assert len(names) == 7 and "execute_confirmed_action" in names
+        assert not names & {"stage_pack", "send_compat_brief", "create_rfe_ticket"}
 
         # 2. capability_lookup: support gets release manifest only; dev gets file:line
         sup_lookup = await support_kit.capability_lookup(

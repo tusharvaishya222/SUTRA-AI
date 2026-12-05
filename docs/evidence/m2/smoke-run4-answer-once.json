@@ -1,0 +1,18 @@
+{
+  "uplink_pcm_bytes": 300160,
+  "uplink_seconds": 9.38,
+  "downlink_audio_bytes": 660482,
+  "downlink_audio_seconds": 13.76,
+  "first_audio_after_end_of_speech_ms": 2449,
+  "user_transcript": "Hello, Sutra. Finbank PE Postgres 16 scram-sha-256 password rotation",
+  "agent_transcript": "Finbank ke pg-connector v3.8 par PostgreSQL 16 SCRAM-SHA-256 password rotation supported nahi hai, yeh pg-connector v3.9 mein fix hua hai (PAM-4821). Kya main aapke liye pg-connector v3.9 stage karun?",
+  "event_types": [
+    "session.ready",
+    "transcript.final",
+    "proof.citation",
+    "metrics.turn",
+    "transcript.final",
+    "action.proposal"
+  ],
+  "degraded": null
+}

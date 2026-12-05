@@ -1,4 +1,13 @@
-"""FB-01 Benchmark: Sub-Second Hinglish Performance & Entity F1 in Noisy Server Rooms."""
+"""FB-01 (mock, Stage A): gateway overhead + text-entity accuracy. NOT a voice benchmark.
+
+What this measures (offline, SUTRA_ENV=mock):
+- WebSocket gateway overhead from a typed transcript to the first synthetic audio chunk.
+- Deterministic entity extraction on the *clean* reference transcripts.
+- The confirmation classifier on noisy-transcript strings.
+What it does not measure: speech recognition, noise robustness (the noisy PCM sent below is
+ignored by the mock engine), model latency or real TTFA. Those come from
+tests/benchmarks/test_live_harness.py::test_fb01_live_audio (hybrid, real recordings).
+"""
 
 from __future__ import annotations
 
@@ -174,15 +183,23 @@ async def test_fb01_noisy_hinglish_latency_barge_in_and_entity_f1(tmp_path: Path
     report_dir = REPO_ROOT / "benchmarks" / "output"
     report_dir.mkdir(parents=True, exist_ok=True)
     report = {
-        "mode": "stage_a_mock_gateway",
+        "mode": "mock_text_engine_gateway",
+        "measures": [
+            "gateway overhead: typed transcript -> first synthetic audio chunk",
+            "deterministic entity extraction on clean reference transcripts",
+            "confirmation classifier on transcript strings",
+        ],
+        "does_not_measure": [
+            "speech recognition or noise robustness (noisy PCM is sent but ignored by the mock)",
+            "Gemini Live model latency / real time-to-first-audio",
+        ],
         "utterances_tested": len(bench["utterances"]),
         "barge_in_pairs_tested": len(barge_in_samples),
-        "snr_levels_db": [15.0, 10.0, 5.0],
-        "noise_profiles": ["fan_hum_65db", "hvac_rack_70db", "loud_dc_75db"],
-        "p50_ttfa_ms": p50_ttfa,
-        "p95_ttfa_ms": p95_ttfa,
+        "noise_injected_but_ignored_db": [15.0, 10.0, 5.0],
+        "p50_gateway_overhead_ms": p50_ttfa,
+        "p95_gateway_overhead_ms": p95_ttfa,
         "p95_barge_in_cancel_ms": p95_barge,
-        "entity_f1": round(entity_f1, 4),
+        "entity_accuracy_on_clean_text": round(entity_f1, 4),
         "confirmation_accuracy": confirmation_accuracy,
     }
     (report_dir / "fb01_latency_report.json").write_text(

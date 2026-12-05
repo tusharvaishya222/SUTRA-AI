@@ -14,11 +14,51 @@ export const BACKEND_URL =
 export const WS_URL =
   process.env.NEXT_PUBLIC_WS_URL ?? "ws://127.0.0.1:8000";
 
-function roleHeaders(role: Role): Record<string, string> {
+// Server-issued sessions: the server checks the persona against its allowlist, mints a
+// unique user id and signs a short-lived token. Roles are never sent as plain headers.
+const ACCESS_CODE_KEY = "sutra_access_code";
+const sessions = new Map<Role, Promise<string>>();
+
+export class AccessCodeRequiredError extends Error {}
+
+async function requestSession(role: Role, accessCode: string | null): Promise<Response> {
+  return fetch(`${BACKEND_URL}/api/session`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ role, access_code: accessCode }),
+  });
+}
+
+async function createSession(role: Role): Promise<string> {
+  const stored = typeof window !== "undefined" ? window.sessionStorage.getItem(ACCESS_CODE_KEY) : null;
+  let resp = await requestSession(role, stored);
+  if (resp.status === 401 && typeof window !== "undefined") {
+    // Hosted demo: ask the reviewer once per tab for the access code.
+    const code = window.prompt("Reviewer access code for the live Sutra demo:");
+    if (!code) throw new AccessCodeRequiredError("Access code required");
+    window.sessionStorage.setItem(ACCESS_CODE_KEY, code.trim());
+    resp = await requestSession(role, code.trim());
+  }
+  if (resp.status === 401) throw new AccessCodeRequiredError("Access code rejected");
+  if (!resp.ok) throw new Error(`Session request failed: ${resp.status}`);
+  const data = (await resp.json()) as { token: string };
+  return data.token;
+}
+
+export function getSessionToken(role: Role): Promise<string> {
+  let pending = sessions.get(role);
+  if (!pending) {
+    pending = createSession(role);
+    pending.catch(() => sessions.delete(role));
+    sessions.set(role, pending);
+  }
+  return pending;
+}
+
+async function roleHeaders(role: Role): Promise<Record<string, string>> {
   return {
     "Content-Type": "application/json",
-    "X-Sutra-Demo-Role": role,
-    "X-Sutra-Demo-User": `demo-${role}`,
+    Authorization: `Bearer ${await getSessionToken(role)}`,
   };
 }
 
@@ -35,7 +75,7 @@ export async function fetchCapabilities(
   const params = new URLSearchParams({ product, connector });
   const resp = await fetch(
     `${BACKEND_URL}/api/console/capabilities?${params.toString()}`,
-    { headers: roleHeaders(role) }
+    { headers: await roleHeaders(role) }
   );
   if (!resp.ok) {
     throw new Error(`Failed to fetch capabilities: ${resp.status}`);
@@ -48,7 +88,7 @@ export async function fetchDriftAlerts(role: Role): Promise<{
   items: DriftAlertItem[];
 }> {
   const resp = await fetch(`${BACKEND_URL}/api/console/drift`, {
-    headers: roleHeaders(role),
+    headers: await roleHeaders(role),
   });
   if (resp.status === 403) {
     return { forbidden: true, items: [] };
@@ -66,7 +106,7 @@ export async function fixDriftAlert(
 ): Promise<{ id: string; status: string }> {
   const resp = await fetch(`${BACKEND_URL}/api/console/drift/${alertId}/fix`, {
     method: "POST",
-    headers: roleHeaders(role),
+    headers: await roleHeaders(role),
   });
   if (!resp.ok) {
     throw new Error(`Fix drift failed: ${resp.status}`);
@@ -82,7 +122,7 @@ export async function ignoreDriftAlert(
     `${BACKEND_URL}/api/console/drift/${alertId}/ignore`,
     {
       method: "POST",
-      headers: roleHeaders(role),
+      headers: await roleHeaders(role),
     }
   );
   if (!resp.ok) {
@@ -95,7 +135,7 @@ export async function fetchReviewQueue(
   role: Role
 ): Promise<ReviewQueueItem[]> {
   const resp = await fetch(`${BACKEND_URL}/api/console/review-queue`, {
-    headers: roleHeaders(role),
+    headers: await roleHeaders(role),
   });
   if (!resp.ok) {
     throw new Error(`Failed to fetch review queue: ${resp.status}`);
@@ -112,7 +152,7 @@ export async function approveReviewItem(
     `${BACKEND_URL}/api/console/review-queue/${itemId}/approve`,
     {
       method: "POST",
-      headers: roleHeaders(role),
+      headers: await roleHeaders(role),
     }
   );
   if (!resp.ok) {
@@ -128,7 +168,7 @@ export async function rejectReviewItem(
     `${BACKEND_URL}/api/console/review-queue/${itemId}/reject`,
     {
       method: "POST",
-      headers: roleHeaders(role),
+      headers: await roleHeaders(role),
     }
   );
   if (!resp.ok) {
@@ -138,7 +178,7 @@ export async function rejectReviewItem(
 
 export async function fetchMetricsHud(role: Role): Promise<HudMetrics> {
   const resp = await fetch(`${BACKEND_URL}/api/console/metrics`, {
-    headers: roleHeaders(role),
+    headers: await roleHeaders(role),
   });
   if (!resp.ok) {
     throw new Error(`Metrics fetch failed: ${resp.status}`);
@@ -176,7 +216,7 @@ export async function triggerPrWebhook(payload: {
 
 export async function fetchRepoStatus(role: Role): Promise<RepoSyncStatus> {
   const resp = await fetch(`${BACKEND_URL}/api/console/repo-status`, {
-    headers: roleHeaders(role),
+    headers: await roleHeaders(role),
   });
   if (!resp.ok) {
     throw new Error(`Failed to fetch repo status: ${resp.status}`);
@@ -192,7 +232,7 @@ export async function syncGitHubRepo(
 ): Promise<RepoSyncStatus> {
   const resp = await fetch(`${BACKEND_URL}/api/console/sync-repo`, {
     method: "POST",
-    headers: roleHeaders(role),
+    headers: await roleHeaders(role),
     body: JSON.stringify({
       repo_url: repoUrl,
       branch,

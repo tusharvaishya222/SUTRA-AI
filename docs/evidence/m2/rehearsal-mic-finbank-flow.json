@@ -1,0 +1,59 @@
+{
+  "date": "2026-12-05",
+  "setup": "localhost, Chrome, wired headphones + USB mic; SUTRA_ENV=hybrid, gemini-3.8-live on Vertex AI us-central1; text/drift/embeddings local; enterprise actions mocked",
+  "session": "web-q9cxb6hb-support_engineer-finbank (1 Live session for the passing run)",
+  "flow": [
+    "Hinglish question -> grounded answer (capability_lookup verified; tenant_pack_check FinBank on v3.8; needs v3.9; sources PAM-4821/PAM-4890)",
+    "Spoken interruption -> playback flushed by server",
+    "Proposal act-89b85532eda2 (stage_pack v3.9) -> user said 'Haan, kar do.' -> CONFIRM -> executed -> STG-1001 staged",
+    "Proposal act-d22f470e1458 (same action again) -> user said 'Nahi.' -> CANCEL -> not executed"
+  ],
+  "audit_log": [
+    "18:08:37 action_proposed act-89b85532eda2 stage_pack",
+    "18:08:41 action_decision_confirmed transcript='Haan, kar do.' intent=CONFIRM",
+    "18:08:41 action_executed act-89b85532eda2",
+    "18:09:26 action_proposed act-d22f470e1458 stage_pack",
+    "18:09:33 action_decision_cancelled transcript='Nahi.' intent=CANCEL"
+  ],
+  "mock_services_state_after": {
+    "staged_packs_count": 1,
+    "staged": "STG-1001 finbank pg-connector v3.9",
+    "sent_briefs_count": 0,
+    "rfe_tickets_count": 0
+  },
+  "barge_in_ms_speech_onset_to_flush": [
+    80,
+    79,
+    80
+  ],
+  "barge_in_note": "Server-measured from first voiced 40 ms frame to the flush command; ~80 ms is mostly the deliberate 3-frame debounce.",
+  "ttfa_ms_real_turns": [
+    4775,
+    2850,
+    1583,
+    1716,
+    1715,
+    1395,
+    2605,
+    1322
+  ],
+  "ttfa_ms_median": 1715.5,
+  "ttfa_ms_min_max": [
+    1322,
+    4775
+  ],
+  "ttfa_first_question_ms": 4775,
+  "ttfa_first_question_note": "Includes 3 sequential tool calls (capability_lookup, tenant_pack_check twice).",
+  "ttfa_artifacts_excluded_ms": [
+    29,
+    13,
+    27,
+    8
+  ],
+  "ttfa_artifacts_note": "Clock restarted by a short sound while the agent was still talking; fixed after the run (test_short_sound_over_the_answer_does_not_restart_the_latency_clock).",
+  "earlier_attempts_same_day": [
+    "Attempt with old proposal: 'Kar do' -> execute refused ACTION_CANCELLED (proposal had been cancelled by 'Ruko'/'Nahi'); correct gate behaviour",
+    "Attempt failed to stage: mock services unreachable via localhost (IPv6) -> fixed to 127.0.0.1"
+  ],
+  "errors_in_passing_run": 0
+}

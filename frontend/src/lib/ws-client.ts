@@ -1,8 +1,9 @@
-import { WS_URL } from "./api-client";
+import { WS_URL, getSessionToken } from "./api-client";
 import type { Role } from "./types";
 
 export type VoiceServerEvent =
-  | { type: "session.ready"; session_id: string; role: Role; tenant_id: string }
+  | { type: "session.ready"; session_id: string; role: Role; tenant_id: string; voice_mode?: "gemini_live" | "text_engine" }
+  | { type: "session.degraded"; fallback: "text"; reason: string }
   | { type: "transcript.final"; speaker: "user" | "agent"; turn_id: string; text: string; language?: string }
   | { type: "proof.citation"; turn_id: string; citations: string[]; provenance_dev: string[]; role_safe: boolean }
   | { type: "action.proposal"; action_id: string; action_type: "stage_pack" | "send_compat_brief" | "create_rfe_ticket"; readback_text: string; expires_at: string }
@@ -14,18 +15,20 @@ export type VoiceServerEvent =
       brief_url?: string;
       ticket?: { ticket_id?: string };
     }
-  | { type: "agent.barge_in"; cancelled_turn_id: string | null; barge_in_cancel_ms: number }
-  | { type: "metrics.turn"; turn_id: string; ttfa_ms: number; barge_in_cancel_ms: number | null; tool_latency_ms: number; estimated_cost_inr: number };
+  | { type: "agent.barge_in"; cancelled_turn_id: string | null; barge_in_cancel_ms: number | null; source?: "speech" | "button" | "gemini" }
+  | { type: "metrics.turn"; turn_id: string | null; ttfa_ms: number; mode?: string; barge_in_cancel_ms: number | null; tool_latency_ms: number; estimated_cost_inr: number };
 
 export interface VoiceClientCallbacks {
   onOpen?: () => void;
   onClose?: () => void;
   onEvent: (event: VoiceServerEvent) => void;
   onAudioChunk?: (pcm24kBuffer: ArrayBuffer) => void;
+  onAuthError?: (message: string) => void;
 }
 
 export class SutraVoiceClient {
   private ws: WebSocket | null = null;
+  private generation = 0;
   private readonly callbacks: VoiceClientCallbacks;
 
   constructor(callbacks: VoiceClientCallbacks) {
@@ -34,11 +37,25 @@ export class SutraVoiceClient {
 
   connect(sessionId: string, role: Role, tenantId: string, noiseProfile: string): void {
     this.disconnect();
-    const url = `${WS_URL}/ws/voice/${encodeURIComponent(sessionId)}?role=${encodeURIComponent(role)}`;
+    const generation = ++this.generation;
+    void getSessionToken(role)
+      .then((token) => {
+        if (generation !== this.generation) return; // superseded by a newer connect()
+        this.open(sessionId, token, tenantId, noiseProfile);
+      })
+      .catch((err: unknown) => {
+        this.callbacks.onAuthError?.(err instanceof Error ? err.message : String(err));
+      });
+  }
+
+  private open(sessionId: string, token: string, tenantId: string, noiseProfile: string): void {
+    // The token goes in the first message, not the URL, so it never lands in proxy logs.
+    const url = `${WS_URL}/ws/voice/${encodeURIComponent(sessionId)}`;
     const socket = new WebSocket(url);
     socket.binaryType = "arraybuffer";
 
     socket.onopen = () => {
+      socket.send(JSON.stringify({ type: "auth", token }));
       this.callbacks.onOpen?.();
       this.sendJson({
         type: "session.start",
@@ -72,6 +89,7 @@ export class SutraVoiceClient {
   }
 
   disconnect(): void {
+    this.generation += 1;
     if (this.ws) {
       this.ws.close();
       this.ws = null;

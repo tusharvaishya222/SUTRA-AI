@@ -69,14 +69,14 @@ export interface ReviewQueueItem {
 export interface HudMetrics {
   role: Role;
   total_queries: number;
-  resolved_onsite_pct: number;
-  p50_ttfa_ms: number;
-  p95_ttfa_ms: number;
-  p95_barge_in_cancel_ms: number;
+  resolved_onsite_pct: number | null;
+  p50_ttfa_ms: number | null;
+  p95_ttfa_ms: number | null;
+  p95_barge_in_cancel_ms: number | null;
   languages_supported: number;
-  avg_cost_inr: number;
+  avg_cost_inr: number | null;
   avoided_escalation_inr: number;
-  estimated_roi_multiplier: number;
+  estimated_roi_multiplier: number | null;
   open_drift_alerts: number;
   pending_reviews: number;
 }

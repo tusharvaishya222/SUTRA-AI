@@ -68,6 +68,10 @@ All E2E tests boot `mock-services` (`:8010`), `backend` (`:8000`), and `frontend
 
 **Test File:** `tests/benchmarks/test_fb01_noisy_hinglish.py`
 
+> **Scope today:** the offline test runs Stage A only. It sends typed transcripts, and the mock engine ignores the noisy PCM, so the report (`mode: mock_text_engine_gateway`) gives gateway overhead and text-entity accuracy only. It measures no speech or noise robustness.
+> Stage B is `tests/benchmarks/test_live_harness.py::test_fb01_live_audio`. It needs `SUTRA_LIVE_BENCH=1`, hybrid credentials and real recordings in `fixtures/audio/live/`, and writes `fb01_live_report.json`.
+> Quote TTFA or accuracy-under-noise numbers only from that report.
+
 #### Dataset (`fixtures/audio/hinglish_bench.json`)
 - **25 Hinglish / Hindi / English utterances** covering technical tokens (`PG 16`, `scram-sha-256`, `v3.8`, `v3.9`, `Oracle 19c PDB`, `TLS 1.3`, `FinBank`, `reconcile`) + **10 mid-sentence barge-in pairs** + **5 noisy `"Haan"` / `"Nahi"` confirmations**.
 - Mixed programmatically (`numpy` PCM16 mixer) with **3 datacenter noise profiles**:
@@ -89,6 +93,9 @@ All E2E tests boot `mock-services` (`:8010`), `backend` (`:8000`), and `frontend
 ### FB-02: PR-Drift Detection at Scale
 
 **Test File:** `tests/benchmarks/test_fb02_pr_drift_scale.py`
+
+> **Scope today:** the offline corpus is 100 synthetic mutations of real openbao files, and the mock detector's rules were written alongside the mutator. Its precision and recall show the pipeline, idempotency and burst handling work. They are not a real-world accuracy claim.
+> Real accuracy comes from `tests/benchmarks/test_live_harness.py::test_fb02_real_openbao_prs`, which runs on human-labelled merged PRs (`fixtures/drift/openbao_labeled_prs.jsonl`) and writes `fb02_live_report.json`.
 
 #### Corpus (`fixtures/synthetic-enterprise/pr_drift_mutator.py` + `openbao/openbao` Git History)
 - **100 realistic PR diffs** combining **real historical commits/diffs from `openbao/openbao` (`plugins/database/` & `builtin/logical/ssh/`)** with deterministic drift mutations applied directly to real OpenBao Go plugin files and `website/content/docs/secrets/**/*.mdx`:

@@ -18,6 +18,7 @@ out/
 dist/
 build/
 playwright-report/
+playwright-report-walkthrough/
 test-results/
 blob-report/
 
@@ -57,3 +58,10 @@ desktop.ini
 .vscode/*
 !.vscode/extensions.json
 .idea/
+
+# Live benchmark voice recordings (people's voices: never commit)
+fixtures/audio/live/*.wav
+fixtures/audio/live/*.m4a
+
+# TypeScript incremental build cache
+*.tsbuildinfo

@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
+import logging
+from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any, Literal
 
 import httpx
@@ -17,9 +18,79 @@ from app.core.acl import (
 from app.core.auth import UserContext
 from app.core.confirmation import ConfirmationError
 from app.core.dlp import enforce_dlp
+from app.core.entities import extract_entities_deterministic
+
+logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from app.core.container import SutraContainer
+
+
+def _raw_args(
+    product: str, capability_key: str, auth_mode: str | None, connector: str | None
+) -> dict[str, Any]:
+    return {
+        "product": product,
+        "capability_key": capability_key,
+        "auth_mode": auth_mode,
+        "connector": connector,
+    }
+
+
+_KEY_HINTS: dict[str, tuple[str, ...]] = {
+    "rotate_password": ("password", "passwd", "credential"),
+    "reconcile_out_of_sync": ("reconcil", "sync"),
+    "ssh_key_rotate": ("ssh",),
+}
+
+
+def _squash(value: str) -> str:
+    return "".join(ch for ch in value.lower() if ch.isalnum())
+
+
+def _canonical_capability_args(
+    product: str, capability_key: str, auth_mode: str | None, connector: str | None
+) -> dict[str, Any]:
+    """Map a model's paraphrase ("Postgres 16", "password_rotation", "SCRAM-SHA-256") onto the
+    capability catalog with the same deterministic extractor the text engine uses.
+
+    The extractor fills defaults for words it does not know, so a canonical field is only
+    taken when the model's own wording names it; anything else (e.g. a newly learned
+    "ca_bundle_workaround") is kept exactly, so an unverified combination stays unverified.
+    """
+    raw = _raw_args(product, capability_key, auth_mode, connector)
+    found = extract_entities_deterministic(
+        " ".join(x.replace("_", " ") for x in (product, capability_key, auth_mode or "") if x)
+    )
+    if found.get("unverified") or found.get("product") in (None, "Unverified Target"):
+        return raw
+    key = found.get("capability_key")
+    key_lower = capability_key.lower()
+    if not key or not any(h in key_lower for h in _KEY_HINTS.get(key, ())):
+        key = capability_key
+    mode = found.get("auth_mode")
+    if not auth_mode or not mode or _squash(mode) != _squash(auth_mode):
+        mode = auth_mode
+    return {
+        "product": found["product"],
+        "capability_key": key,
+        "auth_mode": mode,
+        "connector": found.get("connector") if connector else None,
+    }
+
+
+def _resolve_connector(connector: str, installed_packs: dict[str, Any]) -> str:
+    """Accept the pack name in any case, or a product name ("PostgreSQL 16" -> "pg-connector"),
+    so the model does not need a second tool call to correct itself."""
+    if connector in installed_packs:
+        return connector
+    by_lower = {name.lower(): name for name in installed_packs}
+    if connector.strip().lower() in by_lower:
+        return by_lower[connector.strip().lower()]
+    found = extract_entities_deterministic(connector)
+    if not found.get("unverified") and found.get("connector"):
+        return str(found["connector"])
+    return connector
 
 
 class SutraToolkit:
@@ -31,10 +102,20 @@ class SutraToolkit:
         container: SutraContainer,
         user_ctx: UserContext,
         session_id: str,
+        event_sink: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
+        before_execute: Callable[[str], Awaitable[None]] | None = None,
     ) -> None:
         self.container = container
         self.user_ctx = user_ctx
         self.session_id = session_id
+        # Live voice sessions use these to mirror proposals/results/proof to the UI and to
+        # let a just-spoken confirmation land before an execute call is authorised.
+        self._event_sink = event_sink
+        self._before_execute = before_execute
+
+    async def _emit(self, event: dict[str, Any]) -> None:
+        if self._event_sink is not None:
+            await self._event_sink(event)
 
     async def capability_lookup(
         self,
@@ -44,24 +125,34 @@ class SutraToolkit:
         connector: str | None = None,
         connector_version: str | None = None,
     ) -> dict[str, Any]:
-        """Look up deterministic product/connector capability truth and role-safe Jira caveats."""
+        """Look up verified product/connector capability truth and role-safe Jira caveats.
+
+        product: e.g. "PostgreSQL 16", "MySQL 8", "Oracle 19c", "Linux SSH", "Valkey 7",
+            "Cassandra 4", "InfluxDB 2".
+        capability_key: one of "rotate_password", "reconcile_out_of_sync", "ssh_key_rotate".
+        auth_mode: e.g. "scram-sha-256", "md5_tls", "caching_sha2_password", "pdb",
+            "ed25519_ca", "ssh_key", "tls_acl", "tls_verify", "bearer_token_v2", "default".
+        Paraphrases are normalised server-side against the catalog before lookup.
+        """
+        # Exact args first (keeps newly learned / uncatalogued keys exact); fall back to the
+        # catalog-normalised form only when the model's wording matched nothing.
+        raw = _raw_args(product, capability_key, auth_mode, connector)
         rows = await self.container.store.lookup_capability(
-            product=product,
-            capability_key=capability_key,
-            auth_mode=auth_mode,
-            connector=connector,
-            connector_version=connector_version,
-            approved_only=True,
+            **raw, connector_version=connector_version, approved_only=True
         )
+        if not rows:
+            canon = _canonical_capability_args(product, capability_key, auth_mode, connector)
+            if canon != raw:
+                rows = await self.container.store.lookup_capability(
+                    **canon, connector_version=connector_version, approved_only=True
+                )
         projected_caps = [project_capability_record(r, self.user_ctx) for r in rows]
 
         raw_caveats = await self.container.store.list_jira_caveats(
             product=product, connector=connector
         )
         projected_cavs = [
-            p
-            for p in (project_jira_caveat(c, self.user_ctx) for c in raw_caveats)
-            if p is not None
+            p for p in (project_jira_caveat(c, self.user_ctx) for c in raw_caveats) if p is not None
         ]
 
         if not projected_caps:
@@ -78,6 +169,23 @@ class SutraToolkit:
         supported_versions = [
             c["connector_version"] for c in projected_caps if c["status"] == "supported"
         ]
+        citations = [c["release_citation"] for c in projected_caps if c["status"] == "supported"]
+        citations += [f"Jira {cav['ticket_id']}" for cav in projected_cavs]
+        provenance = [
+            c["code_provenance"]["file_line"]
+            for c in projected_caps
+            if c["status"] == "supported" and c.get("code_provenance", {}).get("file_line")
+        ]
+        await self._emit(
+            {
+                "type": "proof.citation",
+                "citations": list(dict.fromkeys(citations))[:3],
+                "provenance_dev": list(dict.fromkeys(provenance))
+                if self.user_ctx.can_view_code_provenance
+                else [],
+                "role_safe": True,
+            }
+        )
         return {
             "status": "verified",
             "supported_versions": supported_versions,
@@ -91,11 +199,19 @@ class SutraToolkit:
         tenant_id: str,
         connector: str,
     ) -> dict[str, Any]:
-        """Check a client tenant's live PAM version and installed connector pack version."""
+        """Check a client tenant's live PAM version and installed connector pack version.
+
+        tenant_id: e.g. "finbank", "acmebank", "metrotel", "induspay".
+        connector: the connector pack, e.g. "pg-connector", "mysql-connector"; a product name
+            such as "PostgreSQL 16" is also accepted and mapped to its connector.
+        """
         tenant: dict[str, Any] | None = None
         try:
             tenant = await self.container.clients.get_tenant(tenant_id)
-        except httpx.HTTPError:
+        except httpx.HTTPError as exc:
+            # Fall back to the seeded cache, but say so: a silent fallback hid an unreachable
+            # mock-services URL until an execute call failed in the M2 rehearsal.
+            logger.warning("tenant service unreachable (%s); using cached tenant data", exc)
             tenant = None
 
         if tenant is None:
@@ -117,6 +233,7 @@ class SutraToolkit:
             return {"ok": False, "error": "TENANT_NOT_FOUND", "tenant_id": tenant_id}
 
         installed_packs = tenant.get("installed_packs", {})
+        connector = _resolve_connector(connector, installed_packs)
         installed_ver = installed_packs.get(connector)
         return {
             "ok": True,
@@ -161,7 +278,17 @@ class SutraToolkit:
         payload: dict[str, Any],
         readback_text: str,
     ) -> dict[str, Any]:
-        """Create a 90s PendingAction proposal requiring explicit spoken confirmation."""
+        """Create a 90s PendingAction proposal requiring explicit spoken confirmation.
+
+        payload shapes:
+        - send_compat_brief: tenant_id, recipient_email, product, connector,
+          summary_points (list of short client-safe sentences), optional
+          stage_target_version (also stage that version in one confirmed action),
+          optional citations_for_brief (release/Jira citations from capability_lookup).
+        - stage_pack: tenant_id, connector, target_version.
+        - create_rfe_ticket: product, connector, requested_capability, owner_handle.
+        Read readback_text aloud, then wait for the user's answer.
+        """
         try:
             proposal = await self.container.confirmation_gate.propose_action(
                 session_id=self.session_id,
@@ -173,6 +300,15 @@ class SutraToolkit:
             )
         except PermissionDeniedError as exc:
             return {"ok": False, "error": "FORBIDDEN", "message": str(exc)}
+        await self._emit(
+            {
+                "type": "action.proposal",
+                "action_id": proposal["action_id"],
+                "action_type": proposal["action_type"],
+                "readback_text": proposal["readback_text"],
+                "expires_at": proposal["expires_at"],
+            }
+        )
         return {
             "ok": True,
             "action_id": proposal["action_id"],
@@ -225,16 +361,26 @@ class SutraToolkit:
         summary_points: list[str],
         citations: list[str] | None = None,
         confirmation_token: str | None = None,
+        stage_target_version: str | None = None,
     ) -> dict[str, Any]:
-        """Email & archive a DLP-sanitized compatibility brief (requires confirmation)."""
-        payload = {
+        """Email & archive a DLP-sanitized compatibility brief (requires confirmation).
+
+        If stage_target_version is set, the same single confirmation also stages that
+        connector version on the tenant's staging environment. It is part of the
+        confirmed payload hash, so one spoken 'Haan' maps to exactly one audited action.
+        """
+        payload: dict[str, Any] = {
             "tenant_id": tenant_id,
             "recipient_email": recipient_email,
             "product": product,
             "connector": connector,
             "summary_points": summary_points,
         }
+        if stage_target_version:
+            payload["stage_target_version"] = stage_target_version
         try:
+            if stage_target_version:
+                assert_permission(self.user_ctx, "stage_pack")
             audit_ref = await self.container.confirmation_gate.authorize_and_consume(
                 confirmation_token=confirmation_token,
                 session_id=self.session_id,
@@ -245,6 +391,16 @@ class SutraToolkit:
         except (ConfirmationError, PermissionDeniedError) as exc:
             code = getattr(exc, "code", "FORBIDDEN")
             return {"ok": False, "error": code, "message": str(exc)}
+
+        staged_receipt: dict[str, Any] | None = None
+        if stage_target_version:
+            staged_receipt = await self.container.clients.stage_pack(
+                tenant_id=tenant_id,
+                connector=connector,
+                target_version=stage_target_version,
+                requested_by=self.user_ctx.user_id,
+                idempotency_key=f"{audit_ref}-stage",
+            )
 
         safe_points: list[str] = []
         for point in summary_points:
@@ -279,13 +435,16 @@ class SutraToolkit:
         )
         brief_doc = {**brief, "audit_ref": audit_ref}
         await self.container.artifacts.save_json(f"briefs/{brief['brief_id']}.json", brief_doc)
-        return {
+        result: dict[str, Any] = {
             "ok": True,
             "audit_ref": audit_ref,
             "brief_id": brief["brief_id"],
             "brief_url": f"/briefs/{brief['brief_id']}",
             "brief": brief_doc,
         }
+        if staged_receipt is not None:
+            result["staged_receipt"] = staged_receipt
+        return result
 
     async def create_rfe_ticket(
         self,
@@ -323,6 +482,52 @@ class SutraToolkit:
             idempotency_key=audit_ref,
         )
         return {"ok": True, "audit_ref": audit_ref, "ticket": ticket}
+
+    async def execute_confirmed_action(self, action_id: str) -> dict[str, Any]:
+        """Execute a previously proposed action, only after the user confirmed it aloud.
+
+        Pass the action_id returned by propose_action. The server replays the exact payload
+        that was read back; it fails with CONFIRMATION_REQUIRED unless the user's own
+        'Haan' / 'हाँ' / 'yes' was recorded by the server for this action.
+        """
+        if self._before_execute is not None:
+            await self._before_execute(action_id)
+        record = await self.container.store.get_pending_action(action_id)
+        if record is None or record.get("session_id") != self.session_id:
+            return {"ok": False, "error": "CONFIRMATION_REQUIRED", "message": "Unknown action_id"}
+        payload = record["payload_json"]
+        if isinstance(payload, str):
+            payload = json.loads(payload)
+        action_type = record["action_type"]
+        if action_type == "send_compat_brief":
+            result = await self.send_compat_brief(
+                tenant_id=payload["tenant_id"],
+                recipient_email=payload["recipient_email"],
+                product=payload["product"],
+                connector=payload["connector"],
+                summary_points=payload["summary_points"],
+                citations=payload.get("citations_for_brief"),
+                confirmation_token=action_id,
+                stage_target_version=payload.get("stage_target_version"),
+            )
+        elif action_type == "stage_pack":
+            result = await self.stage_pack(
+                tenant_id=payload["tenant_id"],
+                connector=payload["connector"],
+                target_version=payload["target_version"],
+                confirmation_token=action_id,
+            )
+        else:
+            result = await self.create_rfe_ticket(
+                product=payload["product"],
+                connector=payload["connector"],
+                requested_capability=payload["requested_capability"],
+                owner_handle=payload["owner_handle"],
+                confirmation_token=action_id,
+            )
+        if result.get("ok"):
+            await self._emit({"type": "action.result", **result})
+        return result
 
     async def find_code_owner(self, connector_or_path: str) -> dict[str, Any]:
         """Resolve the responsible openbao/openbao maintainer handle via CODEOWNERS."""
@@ -368,15 +573,18 @@ class SutraToolkit:
         }
 
     def as_tool_list(self) -> list[Callable[..., Any]]:
-        """Return all 8 core tools + propose_action for ADK Agent registration."""
+        """Tools exposed to the Gemini agent.
+
+        The three mutating tools (stage_pack, send_compat_brief, create_rfe_ticket) are
+        reached only through propose_action -> spoken confirmation -> execute_confirmed_action,
+        so the model never re-types a payload and cannot skip the read-back gate.
+        """
         return [
             self.capability_lookup,
             self.tenant_pack_check,
             self.search_knowledge,
             self.propose_action,
-            self.stage_pack,
-            self.send_compat_brief,
-            self.create_rfe_ticket,
+            self.execute_confirmed_action,
             self.find_code_owner,
             self.save_field_note,
         ]

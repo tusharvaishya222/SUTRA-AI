@@ -1,0 +1,18 @@
+{
+  "uplink_pcm_bytes": 300160,
+  "uplink_seconds": 9.38,
+  "downlink_audio_bytes": 1178884,
+  "downlink_audio_seconds": 24.56,
+  "first_audio_after_end_of_speech_ms": 2621,
+  "user_transcript": "Hello, Sutra. Finbank PE Postgres 16 scram-sha-256 password rotation",
+  "agent_transcript": "Password rotation for PostgreSQL 16 using scram-sha-256 is supported on pg-connector v3.9. Would you like me to send a compatibility brief or stage pg-connector v3.9 for Finbank? Password rotation for PostgreSQL 16 using scram-sha-256 is supported on pg-connector v3.9. Would you like me to send a compatibility brief or stage pg-connector v3.9 for Finbank?",
+  "event_types": [
+    "session.ready",
+    "transcript.final",
+    "proof.citation",
+    "metrics.turn",
+    "transcript.final",
+    "transcript.final"
+  ],
+  "degraded": null
+}

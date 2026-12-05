@@ -43,6 +43,7 @@ markers = [
     "security: ACL, DLP & confirmation gate tests",
     "benchmark: latency & PR drift scale benchmarks",
     "integration: service & API integration tests",
+    "live: needs real Gemini (SUTRA_LIVE_BENCH=1, hybrid credentials, labelled fixtures)",
 ]
 
 [tool.ruff]

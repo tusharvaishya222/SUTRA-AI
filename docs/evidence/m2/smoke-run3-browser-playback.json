@@ -1,0 +1,18 @@
+{
+  "date": "2026-12-05",
+  "surface": "http://127.0.0.1:3000/voice (in-app browser), SUTRA_ENV=hybrid, gemini-3.8-live, us-central1, MAX_LIVE_SESSIONS=1",
+  "typed_question": "FinBank pe PG 16 scram-sha-256 password rotation chalega?",
+  "agent_transcript": "FinBank par PostgreSQL 16 ke liye scram-sha-256 rotation ke liye pg-connector v3.9 zaroori hai. Kya main aapke tenant par pg-connector v3.9 stage karun?",
+  "audio_received_bytes": 557764,
+  "audio_played_samples_24k": 278882,
+  "audio_received_seconds": 11.6,
+  "audio_played_seconds": 11.6,
+  "hud_ttfa": "7.02 s (typed turn incl. 3 sequential tool calls)",
+  "tool_calls": [
+    "capability_lookup {product: PostgreSQL 16, capability_key: rotate_password, auth_mode: scram-sha-256} -> verified",
+    "tenant_pack_check {tenant_id: finbank, connector: PostgreSQL 16} -> ok",
+    "tenant_pack_check {tenant_id: finbank, connector: pg-connector} -> ok"
+  ],
+  "extra_model_turn_after_answer": "18-char transcript after the main answer",
+  "session_closed": "server log: live session closed (bounded close, no stuck task)"
+}

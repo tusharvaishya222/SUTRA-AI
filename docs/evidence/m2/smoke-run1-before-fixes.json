@@ -1,0 +1,16 @@
+{
+  "uplink_pcm_bytes": 300160,
+  "uplink_seconds": 9.38,
+  "downlink_audio_bytes": 657122,
+  "downlink_audio_seconds": 13.69,
+  "first_audio_after_end_of_speech_ms": 2317,
+  "user_transcript": "Hello, Sutra. Finbank PE Postgres 16 scram-sha-256 password rotation",
+  "agent_transcript": "That capability is not verified for PostgreSQL 16 scram-sha-256 password rotation. Shall I file an RFE ticket for you? To proceed, I will file an RFE with @openbao/openbao-org-maintainers.",
+  "event_types": [
+    "session.ready",
+    "transcript.final",
+    "transcript.final",
+    "transcript.final"
+  ],
+  "degraded": null
+}

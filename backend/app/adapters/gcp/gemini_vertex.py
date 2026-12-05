@@ -3,10 +3,59 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 from app.core.config import Settings
+from app.core.entities import (
+    KNOWN_DB_PRODUCTS,
+    KNOWN_PRODUCT_CATALOG,
+    SSH_PRODUCT,
+    TENANT_ALIASES,
+    extract_entities_deterministic,
+)
 from app.ports.ai import DriftClassification
+
+_ENTITY_SCHEMA: dict[str, Any] = {
+    "type": "OBJECT",
+    "properties": {
+        "product": {"type": "STRING", "nullable": True},
+        "in_catalog": {"type": "BOOLEAN"},
+        "mentioned_products": {"type": "ARRAY", "items": {"type": "STRING"}},
+        "capability_key": {
+            "type": "STRING",
+            "enum": ["rotate_password", "reconcile_out_of_sync", "ssh_key_rotate"],
+        },
+        "auth_mode": {"type": "STRING", "nullable": True},
+        "tenant_id": {"type": "STRING", "nullable": True},
+    },
+    "required": ["product", "in_catalog", "mentioned_products", "capability_key"],
+}
+
+_CATALOG_CONNECTORS = {p: c for _, p, c in KNOWN_DB_PRODUCTS} | {SSH_PRODUCT[1]: SSH_PRODUCT[2]}
+
+
+def _merge_entities(parsed: dict[str, Any], baseline: dict[str, Any]) -> dict[str, Any]:
+    """Trust the model only where it stays inside the catalog; keep deterministic safety nets."""
+    out = dict(baseline)
+    product = (parsed.get("product") or "").strip()
+    if product in _CATALOG_CONNECTORS and parsed.get("in_catalog", True):
+        out["product"], out["connector"], out["unverified"] = product, _CATALOG_CONNECTORS[product], False
+    elif product:
+        slug = re.sub(r"[^a-z0-9]+", "-", product.lower()).strip("-") or "unknown"
+        out["product"], out["connector"], out["unverified"] = product, f"{slug}-connector", True
+    if parsed.get("capability_key"):
+        out["capability_key"] = parsed["capability_key"]
+    if parsed.get("auth_mode"):
+        out["auth_mode"] = parsed["auth_mode"]
+    elif out.get("unverified"):
+        out["auth_mode"] = out.get("auth_mode") or "unknown"
+    if parsed.get("tenant_id") in TENANT_ALIASES:
+        out["tenant_id"] = parsed["tenant_id"]
+    mentioned = list(dict.fromkeys(p for p in parsed.get("mentioned_products") or [] if p))
+    if len(mentioned) > 1 or baseline.get("ambiguous_products"):
+        out["ambiguous_products"] = mentioned if len(mentioned) > 1 else baseline["ambiguous_products"]
+    return out
 
 
 def _strip_json_fences(raw: str) -> str:
@@ -80,17 +129,36 @@ class GeminiVertexProvider:
         )
 
     async def extract_entities(self, text: str) -> dict[str, Any]:
-        client = self._get_client()
+        """Schema-constrained Gemini extraction, normalised against the capability catalog.
+
+        Falls back to the deterministic extractor on any API/parse error, and never lets
+        the model substitute a catalog product for one the user did not name.
+        """
+        baseline = extract_entities_deterministic(text)
         prompt = (
-            "Extract JSON with keys: product, connector, capability_key, auth_mode, "
-            "tenant_id, language from this Hinglish/Hindi/English enterprise query:\n"
-            f"{text}"
+            "You extract entities from a support engineer's Hinglish, Hindi (Devanagari) or "
+            "English question about a PAM / secrets-rotation product.\n"
+            f"Known products: {', '.join(KNOWN_PRODUCT_CATALOG)}.\n"
+            f"Known tenants: {', '.join(TENANT_ALIASES)}.\n"
+            "Rules: copy the product exactly as named if it is not a known product and set "
+            "in_catalog=false; never substitute a different product. List every database or "
+            "system product mentioned in mentioned_products. Use null when unsure.\n"
+            f"Question: {text}"
         )
-        response = client.models.generate_content(
-            model=self.settings.gemini_fast_model,
-            contents=prompt,
-        )
-        return dict(json.loads(_strip_json_fences(response.text)))
+        try:
+            response = self._get_client().models.generate_content(
+                model=self.settings.gemini_fast_model,
+                contents=prompt,
+                config={
+                    "temperature": 0,
+                    "response_mime_type": "application/json",
+                    "response_schema": _ENTITY_SCHEMA,
+                },
+            )
+            parsed = json.loads(_strip_json_fences(response.text))
+        except Exception:  # noqa: BLE001 - any model/network/parse failure falls back
+            return baseline
+        return _merge_entities(parsed, baseline)
 
     async def extract_repo_capabilities(
         self, file_path: str, source_code: str

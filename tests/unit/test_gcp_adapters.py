@@ -29,8 +29,9 @@ class _FakeModels:
     def __init__(self) -> None:
         self.calls: list[tuple[str, str]] = []
 
-    def generate_content(self, *, model: str, contents: str) -> SimpleNamespace:
+    def generate_content(self, *, model: str, contents: str, config: object = None) -> SimpleNamespace:
         self.calls.append((model, contents))
+        self.last_config = config
         usage = SimpleNamespace(prompt_token_count=1200, candidates_token_count=300)
         if "drift_detected" in contents:
             text = json.dumps(
@@ -166,7 +167,8 @@ def test_container_switches_adapters_by_sutra_env(tmp_path: Path) -> None:
         artifact_dir=tmp_path / "a",
     )
     assert isinstance(hybrid_c.store, SQLiteCapabilityStore)
-    assert isinstance(hybrid_c.llm, GeminiVertexProvider)
+    # Hybrid keeps text/drift/embeddings local by default: Gemini Live is the only cloud call.
+    assert isinstance(hybrid_c.llm, MockLLMProvider)
     assert isinstance(hybrid_c.voice_provider, GeminiLiveADKProvider)
 
     gcp_c = build_container(
@@ -175,6 +177,7 @@ def test_container_switches_adapters_by_sutra_env(tmp_path: Path) -> None:
             google_cloud_project="sutra-bwg-hackathon",
             database_url="postgresql+asyncpg://user:pass@localhost/sutra",
             artifact_dir="gs://sutra-artifacts-sutra-bwg-hackathon",
+            text_llm_provider="vertex",
         ),
     )
     assert isinstance(gcp_c.store, CloudSQLPgvectorStore)

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Mic, MicOff, Send, Square } from "lucide-react";
 import { ConfirmationCard } from "@/components/ConfirmationCard";
+import { makeTonePcm16, pcm16ToWav, peakToDbfs } from "@/lib/audio-test";
 import { NoiseSimulatorToggle } from "@/components/NoiseSimulatorToggle";
 import { ProofPill } from "@/components/ProofPill";
 import { RoleSwitcherBanner } from "@/components/RoleSwitcherBanner";
@@ -33,15 +34,74 @@ export default function VoicePage() {
     useState<ActionProposalEvent | null>(null);
   const [ttfaMs, setTtfaMs] = useState<number | null>(null);
   const [bargeInMs, setBargeInMs] = useState<number | null>(null);
+  const [bargeInSource, setBargeInSource] = useState<string | null>(null);
+  const [voiceMode, setVoiceMode] = useState<string>("text_engine");
 
   const clientRef = useRef<SutraVoiceClient | null>(null);
   const playbackNodeRef = useRef<AudioWorkletNode | null>(null);
+  const playbackCtxRef = useRef<AudioContext | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
+  // Native-audio evidence: bytes of agent PCM received vs samples actually rendered.
+  const [audioStats, setAudioStats] = useState({ receivedBytes: 0, playedSamples: 0 });
+  // Speaker self-test: tone samples go through the same worklet, so they are subtracted
+  // from the agent "played" figure; the meter shows the level the worklet actually renders.
+  const testSamplesRef = useRef(0);
+  const [outputDb, setOutputDb] = useState<number>(-90);
+  const meterResetRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [soundTest, setSoundTest] = useState<string | null>(null);
+
+  // Agent audio is 24 kHz PCM16. It gets its own 24 kHz context, independent of the mic,
+  // so replies are audible with the mic off and play at the right speed. Created on the
+  // first user gesture (browser autoplay policy).
+  const ensurePlayback = useCallback(async () => {
+    if (playbackCtxRef.current) {
+      if (playbackCtxRef.current.state === "suspended") await playbackCtxRef.current.resume();
+      return;
+    }
+    const ctx = new AudioContext({ sampleRate: 24000 });
+    await ctx.audioWorklet.addModule("/worklets/pcm-processor.js");
+    const node = new AudioWorkletNode(ctx, "sutra-playback-processor", {
+      outputChannelCount: [1],
+    });
+    node.port.onmessage = (evt) => {
+      if (evt.data?.type === "played") {
+        setAudioStats((s) => ({ ...s, playedSamples: evt.data.samples as number }));
+        setOutputDb(peakToDbfs(Number(evt.data.peak ?? 0)));
+        if (meterResetRef.current) clearTimeout(meterResetRef.current);
+        meterResetRef.current = setTimeout(() => setOutputDb(-90), 600);
+      }
+    };
+    node.connect(ctx.destination);
+    playbackCtxRef.current = ctx;
+    playbackNodeRef.current = node;
+  }, []);
+
+  useEffect(
+    () => () => {
+      void playbackCtxRef.current?.close();
+      playbackCtxRef.current = null;
+      playbackNodeRef.current = null;
+    },
+    [],
+  );
 
   const handleServerEvent = useCallback((event: VoiceServerEvent) => {
     if (event.type === "session.ready") {
       setConnected(true);
+      if (event.voice_mode) setVoiceMode(event.voice_mode);
+      return;
+    }
+    if (event.type === "session.degraded") {
+      setVoiceMode("text_engine");
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `degraded-${Date.now()}-${prev.length}`,
+          speaker: "system",
+          text: `Gemini Live unavailable (${event.reason}); answering with the offline text engine.`,
+        },
+      ]);
       return;
     }
     if (event.type === "transcript.final") {
@@ -100,6 +160,15 @@ export default function VoicePage() {
               : "Done! Action execute ho gaya.",
           },
         ]);
+      } else if (event.status === "superseded") {
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `void-${Date.now()}-${prev.length}`,
+            speaker: "system",
+            text: "Pending action voided by interruption — zero changes applied.",
+          },
+        ]);
       } else if (event.status === "cancelled") {
         setMessages((prev) => [
           ...prev,
@@ -114,7 +183,11 @@ export default function VoicePage() {
     }
     if (event.type === "agent.barge_in") {
       playbackNodeRef.current?.port.postMessage({ type: "flush" });
-      setBargeInMs(event.barge_in_cancel_ms);
+      // Gemini's own "interrupted" signal carries no timing; keep the measured local value.
+      if (event.barge_in_cancel_ms !== null) {
+        setBargeInMs(event.barge_in_cancel_ms);
+        setBargeInSource(event.source ?? null);
+      }
       return;
     }
     if (event.type === "metrics.turn") {
@@ -123,12 +196,20 @@ export default function VoicePage() {
   }, []);
 
   useEffect(() => {
-    const sessionId = `web-${role}-${tenantId}`;
+    // Unique per page load so two reviewers (or two tabs) never share pending actions.
+    const sessionId = `web-${Math.random().toString(36).slice(2, 10)}-${role}-${tenantId}`;
     const client = new SutraVoiceClient({
       onOpen: () => setConnected(true),
       onClose: () => setConnected(false),
+      onAuthError: (message) =>
+        setMessages((prev) => [
+          ...prev,
+          { id: `auth-${Date.now()}`, speaker: "system", text: `Not connected: ${message}.` },
+        ]),
       onEvent: handleServerEvent,
       onAudioChunk: (buf) => {
+        const n = buf.byteLength;
+        setAudioStats((s) => ({ ...s, receivedBytes: s.receivedBytes + n }));
         playbackNodeRef.current?.port.postMessage(buf, [buf]);
       },
     });
@@ -145,11 +226,11 @@ export default function VoicePage() {
       mediaStreamRef.current = null;
       await audioCtxRef.current?.close();
       audioCtxRef.current = null;
-      playbackNodeRef.current = null;
       setMicActive(false);
       return;
     }
     try {
+      await ensurePlayback();
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: {
           noiseSuppression: true,
@@ -166,13 +247,15 @@ export default function VoicePage() {
           clientRef.current?.sendPcmChunk(evt.data);
         }
       };
-      const playbackNode = new AudioWorkletNode(ctx, "sutra-playback-processor");
-      playbackNode.connect(ctx.destination);
+      // Keep the capture node in the rendered graph without echoing the mic to speakers.
+      const mute = ctx.createGain();
+      mute.gain.value = 0;
       source.connect(captureNode);
+      captureNode.connect(mute);
+      mute.connect(ctx.destination);
 
       mediaStreamRef.current = stream;
       audioCtxRef.current = ctx;
-      playbackNodeRef.current = playbackNode;
       setMicActive(true);
     } catch {
       setMessages((prev) => [
@@ -186,9 +269,46 @@ export default function VoicePage() {
     }
   };
 
+  const describeOutput = (ctx: AudioContext) => {
+    const sink = (ctx as AudioContext & { sinkId?: string }).sinkId;
+    return `context ${ctx.state}, ${ctx.sampleRate} Hz, latency ${Math.round(
+      ((ctx.baseLatency ?? 0) + ((ctx as AudioContext & { outputLatency?: number }).outputLatency ?? 0)) * 1000,
+    )} ms, output ${sink ? sink : "system default"}`;
+  };
+
+  const testAgentPathSound = async () => {
+    try {
+      await ensurePlayback();
+      const ctx = playbackCtxRef.current;
+      const node = playbackNodeRef.current;
+      if (!ctx || !node) throw new Error("playback not ready");
+      const tone = makeTonePcm16(1.2, 440, 0.3);
+      testSamplesRef.current += tone.byteLength / 2;
+      node.port.postMessage(tone, [tone]);
+      setSoundTest(`Agent path: 440 Hz tone sent (${describeOutput(ctx)}). Watch the meter.`);
+    } catch (err) {
+      setSoundTest(`Agent path failed: ${(err as Error).message}`);
+    }
+  };
+
+  const testPlainAudioSound = async () => {
+    try {
+      const url = URL.createObjectURL(
+        new Blob([pcm16ToWav(makeTonePcm16(1.2, 660, 0.3))], { type: "audio/wav" }),
+      );
+      const el = new Audio(url);
+      el.onended = () => URL.revokeObjectURL(url);
+      await el.play();
+      setSoundTest("Plain <audio> path: 660 Hz tone playing (same route YouTube uses).");
+    } catch (err) {
+      setSoundTest(`Plain audio failed: ${(err as Error).message}`);
+    }
+  };
+
   const sendUtterance = (text: string) => {
     const trimmed = text.trim();
     if (!trimmed) return;
+    void ensurePlayback();
     clientRef.current?.sendUtterance(trimmed);
     setInputText("");
   };
@@ -217,6 +337,11 @@ export default function VoicePage() {
             </p>
             <p className="text-xs text-slate-400">
               {connected ? "WebSocket Connected (PCM16)" : "Connecting..."}
+              {connected && (
+                <span data-testid="voice-mode-badge" className="ml-2 text-slate-500">
+                  · {voiceMode === "gemini_live" ? "Gemini Live" : "Text engine"}
+                </span>
+              )}
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -236,11 +361,17 @@ export default function VoicePage() {
               data-testid="ttfa-badge"
               className="rounded-full bg-sky-500/15 px-2.5 py-1 text-xs font-medium text-sky-300"
             >
-              {ttfaMs !== null ? `${(ttfaMs / 1000).toFixed(2)} s audio` : "0.7 s target"}
+              {ttfaMs !== null ? `${(ttfaMs / 1000).toFixed(2)} s to first audio` : "— s to first audio"}
             </span>
             {bargeInMs !== null && (
-              <span className="rounded-full bg-amber-500/15 px-2 py-1 text-[11px] text-amber-300">
-                Barge-in {bargeInMs}ms
+              <span
+                data-testid="barge-in-badge"
+                data-source={bargeInSource ?? ""}
+                className="rounded-full bg-amber-500/15 px-2 py-1 text-[11px] text-amber-300"
+              >
+                {bargeInSource === "button"
+                  ? `Ruko: stopped in ${bargeInMs} ms`
+                  : `Barge-in: playback stopped ${bargeInMs} ms after you spoke`}
               </span>
             )}
           </div>
@@ -291,7 +422,10 @@ export default function VoicePage() {
         {activeProposal && (
           <ConfirmationCard
             proposal={activeProposal}
-            onConfirm={(id) => clientRef.current?.confirmUi(id, "confirm")}
+            onConfirm={(id) => {
+              void ensurePlayback();
+              clientRef.current?.confirmUi(id, "confirm");
+            }}
             onCancel={(id) => clientRef.current?.confirmUi(id, "cancel")}
           />
         )}
@@ -343,6 +477,53 @@ export default function VoicePage() {
             {micActive ? <MicOff className="h-5 w-5" /> : <Mic className="h-5 w-5" />}
           </button>
         </form>
+
+        <p
+          data-testid="audio-stats"
+          data-received-bytes={audioStats.receivedBytes}
+          data-played-samples={audioStats.playedSamples}
+          className="text-[11px] text-slate-500"
+        >
+          Agent audio: {(audioStats.receivedBytes / 48000).toFixed(1)} s received ·{" "}
+          {(Math.max(0, audioStats.playedSamples - testSamplesRef.current) / 24000).toFixed(1)} s played
+        </p>
+
+        <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
+          <button
+            type="button"
+            data-testid="test-sound-agent-btn"
+            onClick={() => void testAgentPathSound()}
+            className="rounded-lg border border-slate-700 px-2 py-1 hover:bg-slate-800"
+          >
+            Test sound (agent path)
+          </button>
+          <button
+            type="button"
+            data-testid="test-sound-plain-btn"
+            onClick={() => void testPlainAudioSound()}
+            className="rounded-lg border border-slate-700 px-2 py-1 hover:bg-slate-800"
+          >
+            Test sound (plain audio)
+          </button>
+          <span className="ml-1">Output level</span>
+          <span
+            data-testid="output-level-meter"
+            data-dbfs={Math.round(outputDb)}
+            className="relative inline-block h-2 w-32 overflow-hidden rounded bg-slate-800"
+            aria-label={`Output level ${Math.round(outputDb)} dBFS`}
+          >
+            <span
+              className="absolute inset-y-0 left-0 bg-emerald-400 transition-[width] duration-100"
+              style={{ width: `${Math.max(0, Math.min(100, ((outputDb + 60) / 60) * 100))}%` }}
+            />
+          </span>
+          <span className="tabular-nums">{outputDb <= -90 ? "silent" : `${Math.round(outputDb)} dBFS`}</span>
+        </div>
+        {soundTest && (
+          <p data-testid="sound-test-status" className="text-[11px] text-slate-500">
+            {soundTest}
+          </p>
+        )}
 
         <NoiseSimulatorToggle
           noiseProfile={noiseProfile}

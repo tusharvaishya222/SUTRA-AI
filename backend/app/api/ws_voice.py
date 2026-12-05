@@ -10,11 +10,14 @@ from typing import Any
 
 from fastapi import APIRouter, Query, WebSocket, WebSocketDisconnect
 
+from app.api.live_bridge import SPEECH_DBFS, LiveVoiceBridge
 from app.core.audio import apply_speech_band_filter, chunk_pcm16, compute_rms_dbfs
 from app.core.auth import AuthError, resolve_user_context
 from app.core.container import SutraContainer
 
 router = APIRouter(tags=["voice"])
+
+AUTH_TIMEOUT_SEC = 10.0
 
 
 @router.websocket("/ws/voice/{session_id}")
@@ -33,19 +36,36 @@ async def voice_websocket_endpoint(
     demo_role = role or websocket.headers.get("x-sutra-demo-role")
     demo_user = user_id or websocket.headers.get("x-sutra-demo-user")
 
-    try:
-        user_ctx = resolve_user_context(
-            authorization=auth_header,
-            demo_role=demo_role,
-            demo_user_id=demo_user,
-            settings=container.settings,
-        )
-    except AuthError:
+    if not auth_header and not demo_role:
+        # Browser path: credentials arrive as the first message, keeping tokens out of URLs
+        # (and out of proxy / Cloud Run request logs).
         await websocket.accept()
-        await websocket.close(code=4401, reason="Unauthorized")
-        return
-
-    await websocket.accept()
+        try:
+            first = await asyncio.wait_for(websocket.receive_json(), timeout=AUTH_TIMEOUT_SEC)
+        except (TimeoutError, WebSocketDisconnect, ValueError, KeyError):
+            with contextlib.suppress(Exception):
+                await websocket.close(code=4401, reason="Unauthorized")
+            return
+        if first.get("type") == "auth" and first.get("token"):
+            auth_header = f"Bearer {first['token']}"
+        try:
+            user_ctx = resolve_user_context(authorization=auth_header, settings=container.settings)
+        except AuthError:
+            await websocket.close(code=4401, reason="Unauthorized")
+            return
+    else:
+        try:
+            user_ctx = resolve_user_context(
+                authorization=auth_header,
+                demo_role=demo_role,
+                demo_user_id=demo_user,
+                settings=container.settings,
+            )
+        except AuthError:
+            await websocket.accept()
+            await websocket.close(code=4401, reason="Unauthorized")
+            return
+        await websocket.accept()
 
     tenant_id = "finbank"
     language_hint = "hi-Latn"
@@ -56,6 +76,58 @@ async def voice_websocket_endpoint(
     cancel_event = asyncio.Event()
     current_turn_id: str | None = None
     last_barge_in_ms: int | None = None
+
+    # Real voice path: Gemini Live via ADK run_live() in hybrid/gcp. Falls back to the
+    # deterministic text engine below if disabled or if the live session fails.
+    live_capable = (
+        container.settings.sutra_env in ("hybrid", "gcp")
+        and container.settings.voice_live_enabled
+        and getattr(container.voice_provider, "supports_live_audio", False)
+    )
+    live: LiveVoiceBridge | None = None
+    live_refused = False
+
+    def current_live() -> LiveVoiceBridge | None:
+        return live if live is not None and live.alive else None
+
+    async def ensure_live() -> LiveVoiceBridge | None:
+        """Open Gemini Live only for a real user turn (typed text or voiced mic audio).
+
+        Connecting, session.start, silence, health checks and reconnects never start it. A
+        session that failed or hit its limit is not reopened on this socket (no retry loops),
+        and a per-process / per-user budget bounds paid sessions.
+        """
+        nonlocal live, live_refused
+        if not live_capable or live_refused:
+            return None
+        if live is not None:
+            return current_live()
+        settings = container.settings
+        counts: dict[str, int] = container.__dict__.setdefault("live_session_counts", {})
+        total = sum(counts.values())
+        if (
+            total >= settings.max_live_sessions
+            or counts.get(user_ctx.user_id, 0) >= settings.max_live_sessions_per_user
+        ):
+            live_refused = True
+            await websocket.send_json(
+                {
+                    "type": "session.degraded",
+                    "fallback": "text",
+                    "reason": "live_session_budget_exhausted",
+                }
+            )
+            return None
+        counts[user_ctx.user_id] = counts.get(user_ctx.user_id, 0) + 1
+        live = LiveVoiceBridge(
+            container=container,
+            websocket=websocket,
+            session_id=session_id,
+            user_ctx=user_ctx,
+            tenant_id=tenant_id,
+        )
+        live.start()
+        return live
 
     async def _cancel_active_audio(*, supersede: bool = False) -> int | None:
         nonlocal active_audio_task, current_turn_id
@@ -148,6 +220,14 @@ async def voice_websocket_endpoint(
             if "bytes" in message and message["bytes"] is not None:
                 filtered = apply_speech_band_filter(message["bytes"], sample_rate=16000)
                 uplink_pcm_bytes += len(filtered)
+                bridge = current_live()
+                if bridge is None and live is None and compute_rms_dbfs(filtered) > SPEECH_DBFS:
+                    bridge = await ensure_live()  # first voiced audio = a real user turn
+                if bridge is not None:
+                    await bridge.push_audio(filtered)
+                    continue
+                if live_capable and live is None and not live_refused:
+                    continue  # silence before the user speaks: nothing to send anywhere
                 if (
                     active_audio_task is not None
                     and not active_audio_task.done()
@@ -176,11 +256,21 @@ async def voice_websocket_endpoint(
                         "role": user_ctx.role,
                         "tenant_id": tenant_id,
                         "noise_profile": noise_profile,
+                        "voice_mode": "gemini_live"
+                        if live_capable and not live_refused and (live is None or live.alive)
+                        else "text_engine",
                     }
                 )
+            elif msg_type == "audio.vad_speech_start" and (bridge := current_live()) is not None:
+                await bridge.user_stop()
             elif msg_type == "audio.vad_speech_start":
                 last_barge_in_ms = await _cancel_active_audio(
                     supersede=bool(payload.get("supersede_pending", False))
+                )
+            elif msg_type == "text.utterance" and (bridge := await ensure_live()) is not None:
+                await bridge.push_text(
+                    str(payload.get("text") or ""),
+                    confidence=float(payload.get("confidence", 0.95)),
                 )
             elif msg_type == "text.utterance":
                 if active_audio_task is not None and not active_audio_task.done():
@@ -260,6 +350,8 @@ async def voice_websocket_endpoint(
                         barge_in_ms=barge_arg,
                     )
                 )
+            elif msg_type == "action.confirm_ui" and (bridge := current_live()) is not None:
+                await bridge.ui_decision(str(payload["action_id"]), str(payload["decision"]))
             elif msg_type == "action.confirm_ui":
                 result = await container.voice_provider.handle_ui_decision(
                     session_id=session_id,
@@ -271,6 +363,8 @@ async def voice_websocket_endpoint(
     except WebSocketDisconnect:
         pass
     finally:
+        if live is not None:
+            await live.close()
         if active_audio_task is not None and not active_audio_task.done():
             cancel_event.set()
             active_audio_task.cancel()

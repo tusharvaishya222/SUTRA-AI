@@ -35,43 +35,25 @@ def summarize_hud_metrics(
     costs = [float(e["estimated_cost_inr"]) for e in events if e.get("estimated_cost_inr")]
     resolved_count = sum(1 for e in events if e.get("resolved_onsite"))
 
+    # Nothing measured is shown as None ("—" in the HUD), never as a target value.
     total = len(events)
-    if total == 0:
-        return {
-            "total_queries": 0,
-            "resolved_onsite_pct": 89.0,
-            "p50_ttfa_ms": 680,
-            "p95_ttfa_ms": 890,
-            "p95_barge_in_cancel_ms": 95,
-            "languages_supported": 6,
-            "avg_cost_inr": 5.0,
-            "avoided_escalation_inr": 420.0,
-            "estimated_roi_multiplier": 28,
-            "open_drift_alerts": open_drift_alerts,
-            "pending_reviews": pending_reviews,
-        }
-
-    p50_ttfa = int(statistics.median(ttfas)) if ttfas else 680
     sorted_ttfa = sorted(ttfas)
-    p95_ttfa = (
-        int(sorted_ttfa[max(0, int(0.95 * len(sorted_ttfa)) - 1)]) if sorted_ttfa else 890
-    )
+    p50_ttfa = int(statistics.median(sorted_ttfa)) if sorted_ttfa else None
+    p95_ttfa = int(sorted_ttfa[max(0, int(0.95 * len(sorted_ttfa)) - 1)]) if sorted_ttfa else None
     sorted_barge = sorted(barges)
-    p95_barge = (
-        int(sorted_barge[max(0, int(0.95 * len(sorted_barge)) - 1)]) if sorted_barge else 95
-    )
-    avg_cost = round(sum(costs) / len(costs), 2) if costs else 5.0
+    p95_barge = int(sorted_barge[max(0, int(0.95 * len(sorted_barge)) - 1)]) if sorted_barge else None
+    avg_cost = round(sum(costs) / len(costs), 2) if costs else None
 
     return {
         "total_queries": total,
-        "resolved_onsite_pct": round((resolved_count / total) * 100.0, 1),
+        "resolved_onsite_pct": round((resolved_count / total) * 100.0, 1) if total else None,
         "p50_ttfa_ms": p50_ttfa,
         "p95_ttfa_ms": p95_ttfa,
         "p95_barge_in_cancel_ms": p95_barge,
         "languages_supported": 6,
         "avg_cost_inr": avg_cost,
         "avoided_escalation_inr": 420.0,
-        "estimated_roi_multiplier": round((420.0 / max(avg_cost, 0.5)) * 0.35),
+        "estimated_roi_multiplier": round((420.0 / max(avg_cost, 0.5)) * 0.35) if avg_cost else None,
         "open_drift_alerts": open_drift_alerts,
         "pending_reviews": pending_reviews,
     }

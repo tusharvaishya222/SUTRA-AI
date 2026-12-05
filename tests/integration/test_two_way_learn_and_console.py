@@ -98,4 +98,5 @@ async def test_two_way_learn_loop_and_console_rbac(tmp_path: Path) -> None:
 
         metrics = (await client.get("/api/console/metrics", headers=sup_headers)).json()
         assert metrics["languages_supported"] == 6
-        assert metrics["avg_cost_inr"] <= 5.0
+        # No voice turns in this test: unmeasured cost is reported as None, not a target value.
+        assert metrics["avg_cost_inr"] is None or metrics["avg_cost_inr"] <= 5.0

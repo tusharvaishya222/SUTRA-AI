@@ -81,7 +81,7 @@ def build_container(
     llm: LLMProvider
     if llm_override is not None:
         llm = llm_override
-    elif cfg.sutra_env in ("hybrid", "gcp"):
+    elif cfg.sutra_env in ("hybrid", "gcp") and cfg.text_llm_provider == "vertex":
         llm = GeminiVertexProvider(cfg)
     else:
         llm = MockLLMProvider()

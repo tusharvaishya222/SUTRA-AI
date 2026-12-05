@@ -46,7 +46,9 @@ def test_telemetry_cost_and_hud_summary() -> None:
 
     empty_hud = summarize_hud_metrics([], open_drift_alerts=1, pending_reviews=2)
     assert empty_hud["total_queries"] == 0
-    assert empty_hud["estimated_roi_multiplier"] == 28
+    # No data must not render as a target figure.
+    assert empty_hud["p50_ttfa_ms"] is None and empty_hud["resolved_onsite_pct"] is None
+    assert empty_hud["estimated_roi_multiplier"] is None
 
     events = [
         {"ttfa_ms": 620, "barge_in_cancel_ms": 80, "estimated_cost_inr": 4.5, "resolved_onsite": 1},

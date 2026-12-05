@@ -10,7 +10,7 @@ import time
 from dataclasses import dataclass
 from typing import Annotated, Literal, cast
 
-from fastapi import Depends, Header, HTTPException, status
+from fastapi import Depends, Header, HTTPException, Request, status
 
 from app.core.config import Settings, get_settings
 
@@ -185,8 +185,14 @@ def resolve_user_context(
     raise AuthError("Valid authentication credentials required")
 
 
+def _app_settings(request: Request) -> Settings:
+    """The running app's settings (same source the WebSocket uses), not a process global."""
+    container = getattr(request.app.state, "container", None)
+    return container.settings if container is not None else get_settings()
+
+
 def get_current_user(
-    settings: Annotated[Settings, Depends(get_settings)],
+    settings: Annotated[Settings, Depends(_app_settings)],
     authorization: str | None = Header(default=None),
     x_sutra_demo_role: str | None = Header(default=None),
     x_sutra_demo_user: str | None = Header(default=None),

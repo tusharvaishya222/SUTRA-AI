@@ -11,6 +11,8 @@ from app.core.audio import synthesize_pcm16_speech_cadence
 from app.core.auth import UserContext
 from app.core.confirmation import ConfirmationError, classify_confirmation_utterance
 from app.core.dlp import enforce_dlp
+from app.core.entities import detect_language
+from app.core.replies import reply as render_reply
 from app.core.telemetry import estimate_turn_cost_inr
 from app.ports.voice import VoiceTurnOutput
 
@@ -57,29 +59,8 @@ class MockLiveVoiceProvider:
                 summary_points=payload["summary_points"],
                 citations=proposal_ctx.get("citations", []),
                 confirmation_token=action_id,
+                stage_target_version=payload.get("stage_target_version"),
             )
-            # Optionally also stage companion pack via its own confirmed flow if requested
-            stage_meta = proposal_ctx.get("companion_stage")
-            if res.get("ok") and stage_meta:
-                sp = await toolkit.propose_action(
-                    action_type="stage_pack",
-                    tenant_id=stage_meta["tenant_id"],
-                    payload=stage_meta,
-                    readback_text="Staging approved alongside brief",
-                )
-                await self.container.confirmation_gate.handle_ui_confirmation(
-                    action_id=sp["action_id"],
-                    session_id=session_id,
-                    user_ctx=user_ctx,
-                    decision="confirm",
-                )
-                stage_res = await toolkit.stage_pack(
-                    tenant_id=stage_meta["tenant_id"],
-                    connector=stage_meta["connector"],
-                    target_version=stage_meta["target_version"],
-                    confirmation_token=sp["action_id"],
-                )
-                res["staged_receipt"] = stage_res.get("receipt")
             return res
 
         if action_type == "stage_pack":
@@ -112,6 +93,7 @@ class MockLiveVoiceProvider:
         turn_id = f"turn-{uuid.uuid4().hex[:8]}"
         toolkit = SutraToolkit(container=self.container, user_ctx=user_ctx, session_id=session_id)
         tool_calls = 0
+        utter_lang = detect_language(text)
 
         # Branch 1: Check active pending confirmation proposal
         active_prop = self._active_proposal_by_session.get(session_id)
@@ -128,7 +110,7 @@ class MockLiveVoiceProvider:
                     )
                 except ConfirmationError as exc:
                     self._active_proposal_by_session.pop(session_id, None)
-                    reply = f"Confirmation failed ({exc.code}). Please ask again."
+                    reply = render_reply("confirm_failed", utter_lang, code=exc.code)
                     scan = await enforce_dlp(reply, user_ctx, self.container.store, session_id)
                     return VoiceTurnOutput(
                         turn_id=turn_id,
@@ -151,9 +133,9 @@ class MockLiveVoiceProvider:
                     self._active_proposal_by_session.pop(session_id, None)
                     brief_id = action_res.get("brief_id")
                     reply = (
-                        f"Done! Verified compatibility brief ({brief_id}) email kar diya aur staging update ho gaya."
+                        render_reply("done_brief", utter_lang, brief_id=brief_id)
                         if brief_id
-                        else "Done! Requested action execute ho gaya."
+                        else render_reply("done_generic", utter_lang)
                     )
                     scan = await enforce_dlp(reply, user_ctx, self.container.store, session_id)
                     return VoiceTurnOutput(
@@ -170,7 +152,7 @@ class MockLiveVoiceProvider:
 
                 if decision["status"] == "cancelled":
                     self._active_proposal_by_session.pop(session_id, None)
-                    reply = "Theek hai, action cancel kar diya gaya hai. Koi update stage ya email nahi kiya."
+                    reply = render_reply("cancelled", utter_lang)
                     return VoiceTurnOutput(
                         turn_id=turn_id,
                         transcript_user=text,
@@ -183,7 +165,7 @@ class MockLiveVoiceProvider:
                         resolved_onsite=True,
                     )
 
-                reply = "Please clearly 'Haan' ya 'Nahi' bolein confirm karne ke liye."
+                reply = render_reply("reprompt", utter_lang)
                 return VoiceTurnOutput(
                     turn_id=turn_id,
                     transcript_user=text,
@@ -212,10 +194,7 @@ class MockLiveVoiceProvider:
                 auth_mode=entities.get("auth_mode"),
                 note_text=text,
             )
-            reply = (
-                f"Field note review queue mein save ho gaya ({note_res['review_id']}). "
-                "Security lead sign-off ke baad live KB update hoga."
-            )
+            reply = render_reply("field_note_saved", entities["language"], review_id=note_res["review_id"])
             scan = await enforce_dlp(reply, user_ctx, self.container.store, session_id)
             return VoiceTurnOutput(
                 turn_id=turn_id,
@@ -231,6 +210,22 @@ class MockLiveVoiceProvider:
 
         # Branch 3: Compatibility & Tenant Lookup
         entities = await self.container.llm.extract_entities(text)
+        lang = entities.get("language") or utter_lang
+        ambiguous = entities.get("ambiguous_products") or []
+        if len(ambiguous) > 1:
+            joined = " / ".join(ambiguous)
+            reply = render_reply("ambiguous_product", lang, products=joined)
+            scan = await enforce_dlp(reply, user_ctx, self.container.store, session_id)
+            return VoiceTurnOutput(
+                turn_id=turn_id,
+                transcript_user=text,
+                transcript_agent=scan.sanitized_text,
+                language=lang,
+                pcm_audio_24k=synthesize_pcm16_speech_cadence(duration_ms=300),
+                tool_latency_ms=round((time.perf_counter() - t0) * 1000.0, 2),
+                estimated_cost_inr=estimate_turn_cost_inr(10.0, 0),
+                resolved_onsite=False,
+            )
         active_tenant_id = tenant_id
         for cand in ("finbank", "acmebank", "metrotel", "induspay"):
             if cand in low_text:
@@ -280,10 +275,7 @@ class MockLiveVoiceProvider:
                     },
                     "proposal_view": prop,
                 }
-            reply = (
-                f"Yeh combination abhi verified nahi hai — main guess nahi karunga. "
-                f"Owner {owner_handle} ko RFE route karun?"
-            )
+            reply = render_reply("unverified", lang, owner=owner_handle)
             resolved_onsite = False
         else:
             req_ver = cap_res.get("latest_supported_version")
@@ -321,6 +313,7 @@ class MockLiveVoiceProvider:
                         f"{entities['product']} ({entities.get('auth_mode') or 'default'}) requires {entities['connector']} {min_supported}+ (latest {req_ver}).",
                         f"{tenant_name} is currently running {installed_ver}; stage {req_ver} before cutover.",
                     ],
+                    "stage_target_version": req_ver,
                 }
                 prop = await toolkit.propose_action(
                     action_type="send_compat_brief",
@@ -336,25 +329,28 @@ class MockLiveVoiceProvider:
                         "action_type": "send_compat_brief",
                         "payload": brief_payload,
                         "citations": citations,
-                        "companion_stage": {
-                            "tenant_id": active_tenant_id,
-                            "connector": entities["connector"],
-                            "target_version": req_ver,
-                        },
                         "proposal_view": prop,
                     }
-                reply = (
-                    f"Pack {min_supported} se supported hai, par {tenant_name} {installed_ver} pe hai — "
-                    f"abhi rotation fail hoga. {tenant_name}-Staging par {entities['connector']} {req_ver} "
-                    "stage karke brief email karun?"
+                reply = render_reply(
+                    "needs_upgrade",
+                    lang,
+                    min_ver=min_supported,
+                    tenant=tenant_name,
+                    installed=installed_ver,
+                    connector=entities["connector"],
+                    target=req_ver,
                 )
                 resolved_onsite = True
             else:
                 pcm_duration_ms = 720  # Longer spoken explanation ideal for mid-sentence barge-in tests
-                reply = (
-                    f"Haan, {entities['product']} {entities.get('auth_mode') or ''} "
-                    f"{tenant_name} ke {installed_ver or req_ver} par supported hai. "
-                    f"Proof: {', '.join(citations[:2])}."
+                reply = render_reply(
+                    "supported",
+                    lang,
+                    product=entities["product"],
+                    auth=entities.get("auth_mode") or "",
+                    tenant=tenant_name,
+                    version=installed_ver or req_ver,
+                    proof=", ".join(citations[:2]),
                 )
                 resolved_onsite = True
 
