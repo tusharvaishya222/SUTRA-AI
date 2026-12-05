@@ -21,14 +21,20 @@ class HttpMockEnterpriseClients:
     def _client(self) -> httpx.AsyncClient:
         if self._injected_client is not None:
             return self._injected_client
-        return httpx.AsyncClient(base_url=self.base_url, timeout=10.0)
+        return httpx.AsyncClient(
+            base_url=self.base_url,
+            timeout=httpx.Timeout(10.0, connect=0.25),
+        )
 
     async def _request(
         self, method: str, path: str, **kwargs: Any
     ) -> httpx.Response:
         if self._injected_client is not None:
             return await self._injected_client.request(method, path, **kwargs)
-        async with httpx.AsyncClient(base_url=self.base_url, timeout=10.0) as client:
+        async with httpx.AsyncClient(
+            base_url=self.base_url,
+            timeout=httpx.Timeout(10.0, connect=0.25),
+        ) as client:
             return await client.request(method, path, **kwargs)
 
     async def get_tenant(self, tenant_id: str) -> dict[str, Any] | None:

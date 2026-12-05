@@ -12,6 +12,7 @@ from app.adapters.mock.llm_mock import MockLLMProvider
 from app.adapters.mock.local_artifacts import LocalArtifactStore
 from app.adapters.mock.memory_vector import InMemoryVectorStore
 from app.adapters.mock.sqlite_store import SQLiteCapabilityStore
+from app.adapters.mock.voice_mock import MockLiveVoiceProvider
 from app.agent.codeowners import CodeOwnersRouter
 from app.agent.knowledge_builder import KnowledgeBuilder
 from app.core.config import Settings, get_settings
@@ -31,6 +32,7 @@ class SutraContainer:
     confirmation_gate: ConfirmationGate
     codeowners: CodeOwnersRouter
     knowledge_builder: KnowledgeBuilder
+    voice_provider: MockLiveVoiceProvider
 
 
 def build_container(
@@ -62,7 +64,7 @@ def build_container(
         vectors=vectors,
         max_daily_llm_calls=cfg.max_daily_drift_llm_calls,
     )
-    return SutraContainer(
+    container = SutraContainer(
         settings=cfg,
         store=store,
         artifacts=artifacts,
@@ -72,4 +74,7 @@ def build_container(
         confirmation_gate=gate,
         codeowners=codeowners,
         knowledge_builder=kb,
+        voice_provider=None,  # type: ignore[arg-type]
     )
+    container.voice_provider = MockLiveVoiceProvider(container)
+    return container

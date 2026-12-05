@@ -11,6 +11,7 @@ from fastapi.responses import JSONResponse
 from app.api.brief_routes import router as brief_router
 from app.api.console_routes import router as console_router
 from app.api.webhook_routes import router as webhook_router
+from app.api.ws_voice import router as voice_router
 from app.core.acl import PermissionDeniedError
 from app.core.config import get_settings
 from app.core.container import SutraContainer, build_container
@@ -65,6 +66,7 @@ def create_app(container: SutraContainer | None = None) -> FastAPI:
     application.include_router(console_router)
     application.include_router(webhook_router)
     application.include_router(brief_router)
+    application.include_router(voice_router)
 
     return application
 

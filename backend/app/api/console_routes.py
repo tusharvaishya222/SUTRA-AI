@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import statistics
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
@@ -15,6 +14,7 @@ from app.core.acl import (
 )
 from app.core.auth import UserContext, get_current_user
 from app.core.container import SutraContainer
+from app.core.telemetry import summarize_hud_metrics
 
 router = APIRouter(prefix="/api/console", tags=["console"])
 
@@ -171,41 +171,9 @@ async def get_metrics_hud(
 ) -> dict[str, Any]:
     container = _container(request)
     events = await container.store.list_telemetry_events(limit=500)
-    ttfas = [int(e["ttfa_ms"]) for e in events if e.get("ttfa_ms") is not None]
-    costs = [float(e["estimated_cost_inr"]) for e in events if e.get("estimated_cost_inr")]
-    resolved_count = sum(1 for e in events if e.get("resolved_onsite"))
-
-    total = len(events)
-    if total == 0:
-        return {
-            "role": user_ctx.role,
-            "total_queries": 0,
-            "resolved_onsite_pct": 89.0,
-            "p50_ttfa_ms": 680,
-            "p95_ttfa_ms": 890,
-            "languages_supported": 6,
-            "avg_cost_inr": 5.0,
-            "avoided_escalation_inr": 420.0,
-            "estimated_roi_multiplier": 28,
-            "open_drift_alerts": len(await container.store.list_drift_alerts(status="open")),
-            "pending_reviews": len(await container.store.list_review_items(status="pending")),
-        }
-
-    p50 = int(statistics.median(ttfas)) if ttfas else 680
-    sorted_ttfa = sorted(ttfas)
-    p95 = int(sorted_ttfa[max(0, int(0.95 * len(sorted_ttfa)) - 1)]) if sorted_ttfa else 890
-    avg_cost = round(sum(costs) / len(costs), 2) if costs else 5.0
-
-    return {
-        "role": user_ctx.role,
-        "total_queries": total,
-        "resolved_onsite_pct": round((resolved_count / total) * 100.0, 1),
-        "p50_ttfa_ms": p50,
-        "p95_ttfa_ms": p95,
-        "languages_supported": 6,
-        "avg_cost_inr": avg_cost,
-        "avoided_escalation_inr": 420.0,
-        "estimated_roi_multiplier": round((420.0 / max(avg_cost, 0.5)) * 0.35),
-        "open_drift_alerts": len(await container.store.list_drift_alerts(status="open")),
-        "pending_reviews": len(await container.store.list_review_items(status="pending")),
-    }
+    summary = summarize_hud_metrics(
+        events,
+        open_drift_alerts=len(await container.store.list_drift_alerts(status="open")),
+        pending_reviews=len(await container.store.list_review_items(status="pending")),
+    )
+    return {"role": user_ctx.role, **summary}

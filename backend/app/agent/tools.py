@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 import httpx
 
@@ -16,8 +16,10 @@ from app.core.acl import (
 )
 from app.core.auth import UserContext
 from app.core.confirmation import ConfirmationError
-from app.core.container import SutraContainer
 from app.core.dlp import enforce_dlp
+
+if TYPE_CHECKING:
+    from app.core.container import SutraContainer
 
 
 class SutraToolkit:

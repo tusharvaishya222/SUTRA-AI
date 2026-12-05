@@ -139,31 +139,51 @@ class MockLLMProvider:
         low = text.lower()
         product = "PostgreSQL 16"
         connector = "pg-connector"
-        if "oracle" in low or "pdb" in low:
+        if "pg" in low or "postgres" in low:
+            product, connector = "PostgreSQL 16", "pg-connector"
+        elif "oracle" in low or "pdb" in low:
             product, connector = "Oracle 19c", "oracle-connector"
         elif "mysql" in low:
             product, connector = "MySQL 8", "mysql-connector"
-        elif "ssh" in low:
-            product, connector = "Linux SSH", "ssh-connector"
         elif "cassandra" in low:
             product, connector = "Cassandra 4", "cassandra-connector"
         elif "valkey" in low:
             product, connector = "Valkey 7", "valkey-connector"
+        elif "influx" in low:
+            product, connector = "InfluxDB 2", "influxdb-connector"
+        elif "cockroach" in low:
+            product, connector = "CockroachDB 24", "cockroach-connector"
+        elif "ssh" in low:
+            product, connector = "Linux SSH", "ssh-connector"
 
         auth_mode: str | None = None
         if "scram" in low:
             auth_mode = "scram-sha-256"
-        elif "md5" in low or "tls" in low:
-            auth_mode = "md5_tls"
+        elif "caching_sha2" in low or ("mysql" in low and "sha2" in low):
+            auth_mode = "caching_sha2_password"
+        elif "bearer" in low or "token" in low:
+            auth_mode = "bearer_token_v2"
+        elif "kerberos" in low or "fips" in low:
+            auth_mode = "kerberos_fips"
+        elif "reconcile" in low or "out-of-sync" in low:
+            auth_mode = "pdb" if product == "Oracle 19c" else "default"
         elif "pdb" in low:
             auth_mode = "pdb"
-        elif "ed25519" in low or "ssh" in low:
-            auth_mode = "ssh_key" if product == "PostgreSQL 16" else "ed25519_ca"
+        elif "ed25519" in low or ("ssh" in low and product == "Linux SSH"):
+            auth_mode = "ed25519_ca"
+        elif "ssh" in low:
+            auth_mode = "ssh_key"
+        elif "tls_acl" in low or ("valkey" in low and ("acl" in low or "tls" in low)):
+            auth_mode = "tls_acl"
+        elif "cassandra" in low and "tls" in low:
+            auth_mode = "tls_verify"
+        elif "md5" in low or "tls" in low:
+            auth_mode = "md5_tls"
 
         capability_key = "rotate_password"
         if "reconcile" in low or "out-of-sync" in low:
             capability_key = "reconcile_out_of_sync"
-        elif "ssh" in low and "key" in low:
+        elif "ssh" in low and ("key" in low or "ca" in low or "cert" in low):
             capability_key = "ssh_key_rotate"
 
         tenant_id = "finbank"
@@ -172,7 +192,11 @@ class MockLLMProvider:
                 tenant_id = cand
                 break
 
-        language = "hi-Latn" if any(w in low for w in ("chalega", "hai", "ruko", "haan", "nahi", "karun")) else "en"
+        language = (
+            "hi-Latn"
+            if any(w in low for w in ("chalega", "hai", "ruko", "haan", "nahi", "karun", "batao", "pe"))
+            else "en"
+        )
 
         return {
             "product": product,

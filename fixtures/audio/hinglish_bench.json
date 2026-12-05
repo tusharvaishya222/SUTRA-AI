@@ -1,0 +1,48 @@
+{
+  "utterances": [
+    {"id": "u01", "text": "FinBank pe PG 16 scram-sha-256 rotation chalega?", "product": "PostgreSQL 16", "connector": "pg-connector", "capability_key": "rotate_password", "auth_mode": "scram-sha-256", "tenant_id": "finbank"},
+    {"id": "u02", "text": "PG 16 md5 tls rotation FinBank pe chalega kya?", "product": "PostgreSQL 16", "connector": "pg-connector", "capability_key": "rotate_password", "auth_mode": "md5_tls", "tenant_id": "finbank"},
+    {"id": "u03", "text": "FinBank ke liye Postgres 16 out-of-sync reconcile supported hai?", "product": "PostgreSQL 16", "connector": "pg-connector", "capability_key": "reconcile_out_of_sync", "auth_mode": "default", "tenant_id": "finbank"},
+    {"id": "u04", "text": "PG 16 ke saath OS SSH key rotate AcmeBank pe chalta hai?", "product": "PostgreSQL 16", "connector": "pg-connector", "capability_key": "ssh_key_rotate", "auth_mode": "ssh_key", "tenant_id": "acmebank"},
+    {"id": "u05", "text": "Oracle 19c PDB reconcile FinBank v3.8 pe chalega?", "product": "Oracle 19c", "connector": "oracle-connector", "capability_key": "reconcile_out_of_sync", "auth_mode": "pdb", "tenant_id": "finbank"},
+    {"id": "u06", "text": "AcmeBank pe MySQL 8 caching_sha2_password password rotation batao.", "product": "MySQL 8", "connector": "mysql-connector", "capability_key": "rotate_password", "auth_mode": "caching_sha2_password", "tenant_id": "acmebank"},
+    {"id": "u07", "text": "MetroTel pe Linux SSH ed25519 CA key rotate chalega?", "product": "Linux SSH", "connector": "ssh-connector", "capability_key": "ssh_key_rotate", "auth_mode": "ed25519_ca", "tenant_id": "metrotel"},
+    {"id": "u08", "text": "IndusPay pe Valkey 7 tls_acl password rotation supported hai?", "product": "Valkey 7", "connector": "valkey-connector", "capability_key": "rotate_password", "auth_mode": "tls_acl", "tenant_id": "induspay"},
+    {"id": "u09", "text": "MetroTel ke Cassandra 4 tls password rotation ka status kya hai?", "product": "Cassandra 4", "connector": "cassandra-connector", "capability_key": "rotate_password", "auth_mode": "tls_verify", "tenant_id": "metrotel"},
+    {"id": "u10", "text": "AcmeBank pe InfluxDB 2 bearer token rotation chalega?", "product": "InfluxDB 2", "connector": "influxdb-connector", "capability_key": "rotate_password", "auth_mode": "bearer_token_v2", "tenant_id": "acmebank"},
+    {"id": "u11", "text": "CockroachDB 24 kerberos_fips rotation FinBank pe milega?", "product": "CockroachDB 24", "connector": "cockroach-connector", "capability_key": "rotate_password", "auth_mode": "kerberos_fips", "tenant_id": "finbank"},
+    {"id": "u12", "text": "Bhai FinBank ka Postgres scram-sha-256 password rotation check karo.", "product": "PostgreSQL 16", "connector": "pg-connector", "capability_key": "rotate_password", "auth_mode": "scram-sha-256", "tenant_id": "finbank"},
+    {"id": "u13", "text": "Is PostgreSQL 16 scram-sha-256 supported on AcmeBank?", "product": "PostgreSQL 16", "connector": "pg-connector", "capability_key": "rotate_password", "auth_mode": "scram-sha-256", "tenant_id": "acmebank"},
+    {"id": "u14", "text": "IndusPay pe PG 16 scram-sha-256 rotation fail hoga kya?", "product": "PostgreSQL 16", "connector": "pg-connector", "capability_key": "rotate_password", "auth_mode": "scram-sha-256", "tenant_id": "induspay"},
+    {"id": "u15", "text": "MetroTel PG 16 md5_tls rotate password ka proof batao.", "product": "PostgreSQL 16", "connector": "pg-connector", "capability_key": "rotate_password", "auth_mode": "md5_tls", "tenant_id": "metrotel"},
+    {"id": "u16", "text": "FinBank MySQL 8 caching_sha2_password rotation check karna.", "product": "MySQL 8", "connector": "mysql-connector", "capability_key": "rotate_password", "auth_mode": "caching_sha2_password", "tenant_id": "finbank"},
+    {"id": "u17", "text": "AcmeBank Oracle 19c PDB reconcile out-of-sync check karo.", "product": "Oracle 19c", "connector": "oracle-connector", "capability_key": "reconcile_out_of_sync", "auth_mode": "pdb", "tenant_id": "acmebank"},
+    {"id": "u18", "text": "IndusPay Linux SSH CA key rotate v3.8 pe chalega?", "product": "Linux SSH", "connector": "ssh-connector", "capability_key": "ssh_key_rotate", "auth_mode": "ed25519_ca", "tenant_id": "induspay"},
+    {"id": "u19", "text": "FinBank Cassandra 4 tls rotation v3.8 pe supported hai?", "product": "Cassandra 4", "connector": "cassandra-connector", "capability_key": "rotate_password", "auth_mode": "tls_verify", "tenant_id": "finbank"},
+    {"id": "u20", "text": "AcmeBank Valkey 7 tls_acl rotation status batao.", "product": "Valkey 7", "connector": "valkey-connector", "capability_key": "rotate_password", "auth_mode": "tls_acl", "tenant_id": "acmebank"},
+    {"id": "u21", "text": "Does FinBank support PostgreSQL 16 reconcile out-of-sync?", "product": "PostgreSQL 16", "connector": "pg-connector", "capability_key": "reconcile_out_of_sync", "auth_mode": "default", "tenant_id": "finbank"},
+    {"id": "u22", "text": "FinBank SSH key rotate Linux SSH ed25519 chalega?", "product": "Linux SSH", "connector": "ssh-connector", "capability_key": "ssh_key_rotate", "auth_mode": "ed25519_ca", "tenant_id": "finbank"},
+    {"id": "u23", "text": "MetroTel PG 16 scram-sha-256 rotation v3.7 pe chalta hai?", "product": "PostgreSQL 16", "connector": "pg-connector", "capability_key": "rotate_password", "auth_mode": "scram-sha-256", "tenant_id": "metrotel"},
+    {"id": "u24", "text": "IndusPay PG 16 md5_tls password rotation check karo.", "product": "PostgreSQL 16", "connector": "pg-connector", "capability_key": "rotate_password", "auth_mode": "md5_tls", "tenant_id": "induspay"},
+    {"id": "u25", "text": "FinBank InfluxDB 2 bearer token rotation supported hai?", "product": "InfluxDB 2", "connector": "influxdb-connector", "capability_key": "rotate_password", "auth_mode": "bearer_token_v2", "tenant_id": "finbank"}
+  ],
+  "barge_in_pairs": [
+    {"initial": "FinBank pe PG 16 md5_tls rotation chalega?", "interrupt": "Ruko—auth scram-sha-256 hai!", "expected_auth": "scram-sha-256"},
+    {"initial": "FinBank pe Postgres md5 rotation batao.", "interrupt": "Wait—out-of-sync reconcile check karo!", "expected_auth": "default"},
+    {"initial": "FinBank PG 16 tls rotation chalega?", "interrupt": "Ruko—Oracle 19c PDB reconcile hai!", "expected_auth": "pdb"},
+    {"initial": "AcmeBank MySQL 8 rotation check karo.", "interrupt": "Wait—caching_sha2_password auth hai!", "expected_auth": "caching_sha2_password"},
+    {"initial": "IndusPay PG 16 md5_tls chalega?", "interrupt": "Ruko—auth scram-sha-256 hai!", "expected_auth": "scram-sha-256"},
+    {"initial": "FinBank Valkey 7 tls_acl check karo.", "interrupt": "Wait—Cassandra 4 tls verify hai!", "expected_auth": "tls_verify"},
+    {"initial": "FinBank Linux SSH CA key rotate chalega?", "interrupt": "Ruko—PG 16 scram-sha-256 check karo!", "expected_auth": "scram-sha-256"},
+    {"initial": "AcmeBank PG 16 md5 rotation batao.", "interrupt": "Wait—scram-sha-256 auth mode hai!", "expected_auth": "scram-sha-256"},
+    {"initial": "IndusPay Linux SSH ed25519 check karo.", "interrupt": "Ruko—Oracle 19c PDB reconcile hai!", "expected_auth": "pdb"},
+    {"initial": "MetroTel PG 16 md5_tls rotation batao.", "interrupt": "Wait—PG 16 scram-sha-256 chahiye!", "expected_auth": "scram-sha-256"}
+  ],
+  "confirmations": [
+    {"text": "Haan", "confidence": 0.94, "expected_intent": "CONFIRM"},
+    {"text": "Haan bhej do", "confidence": 0.91, "expected_intent": "CONFIRM"},
+    {"text": "Nahi", "confidence": 0.93, "expected_intent": "CANCEL"},
+    {"text": "Mat bhejo cancel karo", "confidence": 0.90, "expected_intent": "CANCEL"},
+    {"text": "Haan par pehle manager se puchna", "confidence": 0.92, "expected_intent": "AMBIGUOUS"}
+  ]
+}
