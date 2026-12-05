@@ -1,0 +1,54 @@
+[
+  {
+    "tenant_id": "finbank",
+    "name": "FinBank",
+    "pam_version": "PAM 5.4",
+    "installed_packs": {
+      "pg-connector": "v3.8",
+      "oracle-connector": "v3.8",
+      "mysql-connector": "v3.8",
+      "ssh-connector": "v3.8",
+      "cassandra-connector": "v3.8",
+      "valkey-connector": "v3.8"
+    },
+    "staging_env_url": "https://staging.finbank.internal/pam",
+    "primary_contact_email": "ops-team@finbank.example"
+  },
+  {
+    "tenant_id": "acmebank",
+    "name": "AcmeBank",
+    "pam_version": "PAM 5.4",
+    "installed_packs": {
+      "pg-connector": "v3.9",
+      "mysql-connector": "v3.9",
+      "ssh-connector": "v3.9",
+      "influxdb-connector": "v3.9"
+    },
+    "staging_env_url": "https://staging.acmebank.internal/pam",
+    "primary_contact_email": "secops@acmebank.example"
+  },
+  {
+    "tenant_id": "metrotel",
+    "name": "MetroTel",
+    "pam_version": "PAM 5.3",
+    "installed_packs": {
+      "pg-connector": "v3.7",
+      "ssh-connector": "v3.6",
+      "cassandra-connector": "v3.7"
+    },
+    "staging_env_url": "https://staging.metrotel.internal/pam",
+    "primary_contact_email": "iam-ops@metrotel.example"
+  },
+  {
+    "tenant_id": "induspay",
+    "name": "IndusPay",
+    "pam_version": "PAM 5.4",
+    "installed_packs": {
+      "pg-connector": "v3.8",
+      "valkey-connector": "v3.8",
+      "ssh-connector": "v3.8"
+    },
+    "staging_env_url": "https://staging.induspay.internal/pam",
+    "primary_contact_email": "platform-pam@induspay.example"
+  }
+]

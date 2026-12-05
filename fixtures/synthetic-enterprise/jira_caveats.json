@@ -1,0 +1,68 @@
+[
+  {
+    "ticket_id": "PAM-4821",
+    "product": "PostgreSQL 16",
+    "connector": "pg-connector",
+    "affected_versions": ["v3.6", "v3.7", "v3.8"],
+    "fixed_in_version": "v3.9",
+    "severity": "high",
+    "summary_public": "SCRAM-SHA-256 client-side password hashing for PostgreSQL 16 requires pg-connector v3.9 or later; rotation fails on v3.8 and earlier.",
+    "internal_notes": "Fixed in openbao/openbao internal/builtin/database/postgresql/postgresql.go (changeUserPassword) and internal/builtin/database/postgresql/scram/scram.go: client-side password_authentication='scram-sha-256' failed validation on v3.8.",
+    "status": "fixed"
+  },
+  {
+    "ticket_id": "PAM-4890",
+    "product": "PostgreSQL 16",
+    "connector": "pg-connector",
+    "affected_versions": ["v3.6", "v3.7"],
+    "fixed_in_version": "v3.8",
+    "severity": "medium",
+    "summary_public": "Out-of-sync password reconciliation with TLS verify-full requires pg-connector v3.8 or later.",
+    "internal_notes": "See internal/builtin/database/postgresql/postgresql.go getConnection connection_url tls_ca handling.",
+    "status": "fixed"
+  },
+  {
+    "ticket_id": "PAM-4835",
+    "product": "Oracle 19c",
+    "connector": "oracle-connector",
+    "affected_versions": ["v3.6", "v3.7", "v3.8"],
+    "fixed_in_version": "v3.9",
+    "severity": "high",
+    "summary_public": "Oracle 19c PDB password reconciliation is gated to oracle-connector v3.9+ due to container DB session switching.",
+    "internal_notes": "PDB reconcile requires ALTER SESSION SET CONTAINER guard introduced in v3.9.",
+    "status": "fixed"
+  },
+  {
+    "ticket_id": "PAM-4712",
+    "product": "MySQL 8",
+    "connector": "mysql-connector",
+    "affected_versions": ["v3.6", "v3.7"],
+    "fixed_in_version": "v3.8",
+    "severity": "medium",
+    "summary_public": "MySQL 8 caching_sha2_password rotation requires mysql-connector v3.8+ with TLS enabled.",
+    "internal_notes": "Tracked in internal/builtin/database/mysql/mysql.go connection_url TLS parameters.",
+    "status": "fixed"
+  },
+  {
+    "ticket_id": "PAM-4780",
+    "product": "Linux SSH",
+    "connector": "ssh-connector",
+    "affected_versions": ["v3.6"],
+    "fixed_in_version": "v3.7",
+    "severity": "medium",
+    "summary_public": "ED25519 SSH CA host key signing and OS key rotation requires ssh-connector v3.7 or later.",
+    "internal_notes": "Implemented in internal/builtin/logical/ssh/path_config_ca.go and path_sign.go.",
+    "status": "fixed"
+  },
+  {
+    "ticket_id": "PAM-4655",
+    "product": "Cassandra 4",
+    "connector": "cassandra-connector",
+    "affected_versions": ["v3.6", "v3.7", "v3.8"],
+    "fixed_in_version": "v3.9",
+    "severity": "low",
+    "summary_public": "Cassandra 4 TLS hostname verification requires setting tls_server_name explicitly on v3.8 and earlier.",
+    "internal_notes": "Workaround verified in internal/builtin/database/cassandra/cassandra.go cluster.SslOpts.",
+    "status": "workaround_available"
+  }
+]

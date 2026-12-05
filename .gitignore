@@ -33,11 +33,13 @@ adc.json
 
 # Local mock databases & runtime artifacts
 *.db
+*.db-wal
+*.db-shm
 *.sqlite
 *.sqlite3
 *.sqlite3-journal
-data/artifacts/
-data/briefs/
+data/
+backend/data/
 
 # Synced external open-source repos (pulled via scripts/sync-openbao.ps1)
 .cache/

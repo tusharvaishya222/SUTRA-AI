@@ -1,0 +1,42 @@
+[
+  {
+    "thread_id": "SLK-901",
+    "channel": "#db-connectors",
+    "author": "@rahul-pg",
+    "connector": "pg-connector",
+    "summary": "FinBank PG 16 uses password_authentication=scram-sha-256. Do not attempt rotation on v3.8; stage pg-connector v3.9 first (see PAM-4821).",
+    "timestamp": "2026-11-28T10:15:00Z"
+  },
+  {
+    "thread_id": "SLK-902",
+    "channel": "#support-escalations",
+    "author": "@ananya-db",
+    "connector": "oracle-connector",
+    "summary": "Heads-up: Oracle 19c PDB reconcile docs still mention v3.8, but the capability gate is strictly v3.9.",
+    "timestamp": "2026-11-29T14:20:00Z"
+  },
+  {
+    "thread_id": "SLK-903",
+    "channel": "#ssh-access",
+    "author": "@vikram-sec",
+    "connector": "ssh-connector",
+    "summary": "SSH CA host cert signing and OS key rotation are clean from v3.7 onwards; OTP mode works on all supported versions.",
+    "timestamp": "2026-11-30T09:05:00Z"
+  },
+  {
+    "thread_id": "SLK-904",
+    "channel": "#db-connectors",
+    "author": "@meera-db",
+    "connector": "valkey-connector",
+    "summary": "Valkey ACL user rotation supports username_template and TLS client auth in v3.8+.",
+    "timestamp": "2026-12-01T16:40:00Z"
+  },
+  {
+    "thread_id": "SLK-905",
+    "channel": "#field-ops",
+    "author": "@arjun-se",
+    "connector": "mysql-connector",
+    "summary": "Confirmed at AcmeBank: MySQL 8 caching_sha2_password succeeds on v3.8+ when tls_min_version=TLS12 is configured.",
+    "timestamp": "2026-12-02T11:12:00Z"
+  }
+]
