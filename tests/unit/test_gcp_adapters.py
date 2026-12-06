@@ -37,7 +37,7 @@ class _FakeModels:
             text = json.dumps(
                 {
                     "drift_detected": True,
-                    "severity": "high",
+                    "severity": " HIGH ",
                     "doc_claim": "Claims v3.8",
                     "code_truth": "Gated to v3.9",
                     "reason": "Version bump without doc update",
@@ -104,7 +104,8 @@ async def test_gemini_vertex_provider_methods_and_cost() -> None:
         gemini_code_model="gemini-4-hydrogen",
         gemini_embedding_model="gemini-embedding-001",
     )
-    fake_client = SimpleNamespace(models=_FakeModels())
+    models = _FakeModels()
+    fake_client = SimpleNamespace(models=models)
     provider = GeminiVertexProvider(cfg, client=fake_client)
 
     drift = await provider.classify_pr_drift(
@@ -114,8 +115,12 @@ async def test_gemini_vertex_provider_methods_and_cost() -> None:
         doc_path="website/content/docs/secrets/databases/postgresql.mdx",
     )
     assert drift.drift_detected is True
+    assert drift.severity == "high"
     assert drift.model_id == "gemini-4-neon"
     assert 0.0 < drift.estimated_cost_inr <= 5.0
+    assert models.last_config["response_mime_type"] == "application/json"
+    schema = models.last_config["response_schema"]
+    assert schema["properties"]["severity"]["enum"] == ["high", "medium", "low"]
 
     entities = await provider.extract_entities("FinBank PG 16 scram-sha-256 chalega?")
     assert entities["auth_mode"] == "scram-sha-256"
@@ -128,7 +133,12 @@ async def test_gemini_vertex_provider_methods_and_cost() -> None:
     assert vec == [0.1, 0.2, 0.3]
 
 
-async def test_gemini_vertex_provider_malformed_json_fallback() -> None:
+@pytest.mark.parametrize(
+    "reply",
+    ["not-json {{{", None, "[]", '{"drift_detected":"false"}', RuntimeError("Vertex unavailable")],
+    ids=["malformed-json", "no-text", "wrong-shape", "invalid-boolean", "api-error"],
+)
+async def test_gemini_vertex_provider_failure_fallback(reply: str | None | Exception) -> None:
     cfg = Settings(
         sutra_env="hybrid",
         gemini_fast_model="gemini-3.5-flash",
@@ -138,7 +148,9 @@ async def test_gemini_vertex_provider_malformed_json_fallback() -> None:
     class _BadModels:
         def generate_content(self, *, model: str, contents: str, config: object = None) -> SimpleNamespace:
             _ = (model, contents, config)
-            return SimpleNamespace(text="not-json {{{", usage_metadata=None)
+            if isinstance(reply, Exception):
+                raise reply
+            return SimpleNamespace(text=reply, usage_metadata=None)
 
     provider = GeminiVertexProvider(cfg, client=SimpleNamespace(models=_BadModels()))
     drift = await provider.classify_pr_drift(
@@ -148,7 +160,8 @@ async def test_gemini_vertex_provider_malformed_json_fallback() -> None:
         doc_path="x.mdx",
     )
     assert drift.drift_detected is False
-    assert "fallback" in drift.reason.lower()
+    assert "classifier failed" in drift.reason.lower()
+    assert drift.model_id == cfg.gemini_fast_model
     assert await provider.extract_repo_capabilities("x.go", "package x") == []
 
 

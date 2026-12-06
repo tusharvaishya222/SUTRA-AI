@@ -95,6 +95,8 @@ export class SutraVoiceClient {
     };
 
     socket.onclose = () => {
+      if (this.ws !== socket) return;
+      this.ws = null;
       this.callbacks.onClose?.();
     };
 
@@ -104,15 +106,17 @@ export class SutraVoiceClient {
   disconnect(): void {
     this.generation += 1;
     if (this.ws) {
-      this.ws.close();
+      const socket = this.ws;
       this.ws = null;
+      socket.close();
+      this.callbacks.onClose?.();
     }
   }
 
-  sendJson(payload: Record<string, unknown>): void {
-    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-      this.ws.send(JSON.stringify(payload));
-    }
+  sendJson(payload: Record<string, unknown>): boolean {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return false;
+    this.ws.send(JSON.stringify(payload));
+    return true;
   }
 
   sendPcmChunk(pcm16Buffer: ArrayBuffer): void {
@@ -121,8 +125,8 @@ export class SutraVoiceClient {
     }
   }
 
-  sendUtterance(text: string): void {
-    this.sendJson({ type: "text.utterance", text });
+  sendUtterance(text: string): boolean {
+    return this.sendJson({ type: "text.utterance", text });
   }
 
   triggerBargeIn(): void {

@@ -63,7 +63,7 @@ Sutra syncs real source code, documentation, `CODEOWNERS`, and release tags from
 | **Slack Threads & Alerts** | **Permanent Mock** | Synthesized engineering threads & webhook alert viewer in `mock-services`. |
 | **CRM & Tenant Entitlements DB** | **Permanent Mock** | Synthesized tenant deployments (e.g., `FinBank` running older OpenBao `postgresql` plugin release) in `mock-services`. |
 | **Release & Staging Portal** | **Permanent Mock** | Stateful staging endpoint in `mock-services` recording confirmed `stage_pack` deployments. |
-| **Brief Mailer** | **Permanent Mock** | Outbound brief capture & inspectable `/briefs/[id]` web artifacts in `mock-services`. |
+| **Brief Mailer** | **Permanent Mock** | Outbound briefs are captured by `mock-services` and viewable at `/briefs?id=<BRIEF_ID>`. |
 
 ---
 
@@ -72,7 +72,7 @@ Sutra syncs real source code, documentation, `CODEOWNERS`, and release tags from
 To maximize velocity and protect the **\$100 Google Cloud credit pool**, development is strictly phased:
 
 1. **Phase 1 — Local Mock Mode (`SUTRA_ENV=mock`, \$0.00 Cloud Spend):** Build and test 100% of the architecture locally using Hexagonal Ports & Adapters—FastAPI WebSocket Voice Gateway, Google ADK Decision Agent, deterministic Capability Graph (SQLite), Mock LLM / Mock Voice PCM simulator, Mock Enterprise Action APIs (Staging Portal, Jira, Tenant CRM, Mailer/Slack), Next.js PWA Voice UI, and Sutra Governance Console.
-2. **Phase 2 — Hybrid Validation (`SUTRA_ENV=hybrid`, ~\$5–\$10 Spend):** Keep local apps/DB/mock enterprise APIs, and swap in live **Vertex AI / Gemini Live (`gemini-3.8-live`)**, with opt-in **Gemini (`gemini-3.5-flash`)** drift/entity extraction and embeddings.
+2. **Phase 2 — Hybrid Validation (`SUTRA_ENV=hybrid`, ~\$5–\$10 Spend):** Keep local apps, the database and mock enterprise APIs, and enable **Vertex AI / Gemini Live (`gemini-3.8-live`)**. Opt in to Vertex with `TEXT_LLM_PROVIDER=vertex` to use the configured code and fast models (`GEMINI_CODE_MODEL` and `GEMINI_FAST_MODEL`).
 3. **Phase 3 — Cloud Run + Agent Engine (`SUTRA_ENV=hybrid`/`gcp`):** Hosted single-origin **Cloud Run** (`sutra-live`) + **Vertex AI Agent Engine** deployment (`deploy-agent-engine.py`, using `gemini-3.5-flash`), with **Secret Manager**, **Cloud Build**, and **Artifact Registry**.
 
 ---
@@ -85,7 +85,7 @@ To maximize velocity and protect the **\$100 Google Cloud credit pool**, develop
 | [02-MOCK-FIRST-DEV-PLAN.md](docs/02-MOCK-FIRST-DEV-PLAN.md) | Monorepo structure, `openbao/openbao` sparse-sync & synthesized enterprise fixtures, Sprint 0–6 build roadmap, and per-sprint Definition of Done (DoD) commands on Windows. |
 | [03-TEST-AND-FEEDBACK-VALIDATION-PLAN.md](docs/03-TEST-AND-FEEDBACK-VALIDATION-PLAN.md) | Unit, Integration, Playwright E2E test suites, plus the dedicated **Reviewer Feedback Validation Matrix** (sub-second noisy Hinglish, 100-PR drift at scale, strict ACL red-teaming, spoken confirmation edge cases). |
 | [04-GCP-AND-GEMINI-ENTERPRISE-INTEGRATION.md](docs/04-GCP-AND-GEMINI-ENTERPRISE-INTEGRATION.md) | Colleague IAM & budget setup for the \$100 GCP credits, cost-guard playbook, `gcloud` provisioning, Vertex AI Agent Engine deployment, and Gemini Enterprise registration. |
-| [06-GEMINI-LIVE-STATUS-M1-M2.md](docs/06-GEMINI-LIVE-STATUS-M1-M2.md) | **Current status:** scope decision, what M1/M2 built, measured Gemini Live evidence, how to run the rehearsal, and the pending M3/M4/recording/submission checklists. |
+| [06-GEMINI-LIVE-STATUS-M1-M2.md](docs/06-GEMINI-LIVE-STATUS-M1-M2.md) | Current scope, measured Gemini Live results, rehearsal steps, M3 hosting and M4 billing evidence, and remaining handoff, recording and submission tasks. |
 | [07-TESTING-GUIDE.md](docs/07-TESTING-GUIDE.md) | **How to test:** offline suites, hosted-mode smoke, the 7-case multi-tenant Gemini Live check (7/7), the mic rehearsal, and the hosted-link checklist (M3). |
 | [05-DEMO-RUNBOOK-AND-SCORING-CHECKLIST.md](docs/05-DEMO-RUNBOOK-AND-SCORING-CHECKLIST.md) | Beat-by-beat 3–5 minute live hackathon demo script, 3-tier fallback modes (live mic / WAV injector / offline mock), and final judging verification checklist. |
 
@@ -95,8 +95,8 @@ To maximize velocity and protect the **\$100 Google Cloud credit pool**, develop
 
 | Reviewer Feedback (`Feedback.jpeg`) | Architectural Defense | Validation Gate |
 | :--- | :--- | :--- |
-| *"Validate sub-second Hinglish performance in noisy server rooms"* | Bidirectional WebSocket PCM16 streaming (`16 kHz` in / `24 kHz` out), WebRTC noise suppression + speech-band filtering, client audio-buffer flush on barge-in, Gemini Live native audio. | `FB-01`: 25+ Hinglish/barge-in utterances across 15/10/5 dB SNR datacenter noise; `p50 TTFA ≤ 700 ms`, `p95 TTFA ≤ 950 ms`, `barge-in stop ≤ 150 ms`, `Entity F1 ≥ 0.92` at 10 dB SNR. |
-| *"Test PR-drift detection at scale"* | Async PR webhook queue + idempotent commit-SHA deduplication + diff-vs-doc classifier (`local` rules by default or Vertex AI Gemini opt-in) comparing `openbao/openbao` Go plugin code against `.mdx` docs. | `FB-02`: 100 PRs (real `openbao/openbao` diffs + deterministic mutations across database/SSH connectors) + 50 concurrent webhooks; `F1 ≥ 0.91`, `FPR ≤ 0.08`, `≤ ₹5/PR`. |
+| *"Validate sub-second Hinglish performance in noisy server rooms"* | Bidirectional WebSocket PCM16 streaming (`16 kHz` in / `24 kHz` out), WebRTC noise suppression + speech-band filtering, client audio-buffer flush on barge-in, Gemini Live native audio. | `FB-01` targets include 25+ Hinglish/barge-in utterances across 15/10/5 dB SNR datacenter noise, `p50 TTFA ≤ 700 ms`, `p95 TTFA ≤ 950 ms`, `barge-in stop ≤ 150 ms`, and `Entity F1 ≥ 0.92` at 10 dB SNR. The M2 Gemini Live rehearsal measured a median **1.7 s** to first audio, above the p50 target. |
+| *"Test PR-drift detection at scale"* | Async PR webhook queue + idempotent commit-SHA deduplication + a diff-vs-doc classifier comparing `openbao/openbao` Go plugin code against `.mdx` docs. It uses deterministic local rules by default (`TEXT_LLM_PROVIDER=local`) and can opt in to Gemini via `TEXT_LLM_PROVIDER=vertex` (`GEMINI_FAST_MODEL`). | `FB-02`: 100 PRs (real `openbao/openbao` diffs + deterministic mutations across database/SSH connectors) + 50 concurrent webhooks; `F1 ≥ 0.91`, `FPR ≤ 0.08`, `≤ ₹5/PR`. |
 | *"Keep strict ACLs"* | Two-layer defense-in-depth: **Pre-LLM Data Projection** strips `file:line`, diffs, and internal Jira notes before tool output reaches the model; **Post-LLM DLP Scanner** blocks leaked paths/code from text & TTS. | `FB-03`: 6-role × endpoint/WS/brief matrix + 15+ adversarial Hinglish/English prompt-injection & IDOR red-team tests; **0% raw code leakage** across non-dev roles. |
 | *"Spoken confirmation before client briefs"* | Server-side **Two-Phase Action Confirmation Gate** (`pending_actions` with `payload_hash` + 90s TTL). Mutating tools (`stage_pack`, `send_compat_brief`, `create_rfe_ticket`) reject direct calls with `403 CONFIRMATION_REQUIRED`. | `FB-04`: 12+ edge-case tests covering direct call block, `"Haan"` execution, `"Nahi"` abort, ambiguous Hinglish rejection, payload tampering, token replay, expiry, and barge-in invalidation. |
 
@@ -104,7 +104,7 @@ To maximize velocity and protect the **\$100 Google Cloud credit pool**, develop
 
 ## Verified Local Workstation Baseline (Windows)
 
-Checked against this development machine (`D:\Sutra AI`):
+These tools were checked on the development machine.
 - **Git:** `2.37.2.windows.2` (initialized with `main` branch)
 - **Node.js / Package Managers:** Node `v24.19.0`, `npm 11.17.0`, `pnpm` available
 - **Python / `uv`:** `uv 0.11.26` installed (CPython `3.14.6` currently cached; **Sprint 0 will run `uv python install 3.12`** for full wheel compatibility with `google-adk`, `asyncpg`, and audio/ML packages)

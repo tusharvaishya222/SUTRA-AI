@@ -12,6 +12,10 @@ param(
 $ErrorActionPreference = "Stop"
 $RepoRoot = [System.IO.Path]::GetFullPath("$PSScriptRoot\..")
 
+if ([string]::IsNullOrWhiteSpace($env:GOOGLE_CLOUD_PROJECT)) {
+    throw "Set GOOGLE_CLOUD_PROJECT before starting the rehearsal."
+}
+
 $mock = Start-Process -PassThru -NoNewWindow -FilePath "$RepoRoot\mock-services\.venv\Scripts\python.exe" `
     -ArgumentList "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", "8010" `
     -WorkingDirectory "$RepoRoot\mock-services"
@@ -21,7 +25,6 @@ $env:MOCK_SERVICES_URL = "http://127.0.0.1:8010"
 $env:VOICE_LIVE_ENABLED = "true"
 $env:TEXT_LLM_PROVIDER = "local"
 $env:GOOGLE_GENAI_USE_VERTEXAI = "true"
-$env:GOOGLE_CLOUD_PROJECT = "bwgemini-516403"
 $env:GOOGLE_CLOUD_LOCATION = "us-central1"
 $env:GEMINI_LIVE_MODEL = "gemini-3.8-live"
 $env:MAX_LIVE_SESSIONS = "$MaxLiveSessions"

@@ -29,6 +29,7 @@ from app.core.confirmation import (
     is_new_request,
 )
 from app.core.dlp import enforce_dlp
+from app.core.replies import UNVERIFIED_HINGLISH_LINE
 from app.core.telemetry import estimate_turn_cost_inr
 
 if TYPE_CHECKING:
@@ -62,8 +63,10 @@ STALL_NUDGE_SEC = 3.0
 # user gets no card to approve. If it hasn't filed it this long after saying it, it is told to.
 RFE_NUDGE_SEC = 2.0
 RFE_NUDGE_NOTE = (
-    "You offered an RFE but did not file it, so the user sees no card. Call propose_action "
-    "with action_type create_rfe_ticket now. Do not repeat what you already said."
+    "The capability lookup found no matching evidence. Compatibility is unknown. "
+    "Call propose_action with action_type create_rfe_ticket to show the pending RFE card. "
+    f'After the proposal succeeds, use "{UNVERIFIED_HINGLISH_LINE}" if you have not already '
+    'said it correctly. Then ask "Code owner ko RFE file karun?" and wait for confirmation.'
 )
 STALL_NUDGE_NOTE = (
     "You have all the tool results. Answer the user's last question now in one or two short "

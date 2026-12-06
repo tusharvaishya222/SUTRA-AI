@@ -10,7 +10,7 @@ import type { BriefDocument } from "@/lib/types";
 // /briefs?id=BRF-1001 (a query parameter, so the page can be statically exported).
 export default function BriefViewerPage() {
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<p className="mx-auto max-w-2xl px-4 py-6">Loading brief…</p>}>
       <BriefViewer />
     </Suspense>
   );
@@ -18,6 +18,10 @@ export default function BriefViewerPage() {
 
 function BriefViewer() {
   const briefId = useSearchParams()?.get("id") ?? "";
+  return <BriefContent key={briefId} briefId={briefId} />;
+}
+
+function BriefContent({ briefId }: { briefId: string }) {
   const [brief, setBrief] = useState<BriefDocument | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -48,7 +52,7 @@ function BriefViewer() {
 
       {briefId && !brief && !error && (
         <div className="border border-line bg-surface p-4 text-sm text-fg-muted">
-          Loading client brief…
+          Loading brief…
         </div>
       )}
 

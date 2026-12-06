@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 
 import httpx
 import pytest
 
+from app.adapters.gcp.gemini_vertex import GeminiVertexProvider
+from app.core.auth import UserContext, issue_session_token
 from app.core.config import Settings
 from app.core.container import build_container
 from app.main import create_app
@@ -68,3 +71,47 @@ async def test_real_pr_list_and_replay(tmp_path: Path) -> None:
 
         unknown = await client.post("/api/console/real-prs/deadbeefcafe/replay", headers=dev)
         assert unknown.status_code == 404
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("text", ["not-json {{{", None], ids=["malformed-json", "no-text"])
+async def test_real_pr_replay_vertex_failure_returns_no_alert(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, text: str | None
+) -> None:
+    db_file = tmp_path / "replay.db"
+    container = build_container(
+        settings=Settings(
+            sutra_env="hybrid",
+            voice_live_enabled=False,
+            text_llm_provider="vertex",
+            drift_labels_path=str(LABELS),
+            gemini_fast_model="gemini-3.5-flash",
+        ),
+        db_path=db_file,
+        artifact_dir=tmp_path / "artifacts",
+        repo_dir=REPO_ROOT / ".cache" / "openbao-repo",
+    )
+    await container.store.initialize()
+    assert isinstance(container.llm, GeminiVertexProvider)
+    fake_client = SimpleNamespace(
+        models=SimpleNamespace(generate_content=lambda **kwargs: SimpleNamespace(text=text))
+    )
+    monkeypatch.setattr(container.llm, "_client", fake_client)
+    transport = httpx.ASGITransport(app=create_app(container=container), raise_app_exceptions=False)
+    token = issue_session_token(
+        UserContext(user_id="replay-dev", role="core_dev"),
+        container.settings.sutra_jwt_secret,
+    )
+
+    async with httpx.AsyncClient(transport=transport, base_url="http://api") as client:
+        response = await client.post(
+            f"/api/console/real-prs/{VALKEY_SHA}/replay",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+
+    assert response.status_code == 200, response.text
+    result = response.json()
+    assert result["drift_detected"] is False
+    assert result["alert_id"] is None
+    assert "classifier failed" in result["reason"].lower()
+    assert result["model_id"] == container.settings.gemini_fast_model

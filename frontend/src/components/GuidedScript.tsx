@@ -78,7 +78,9 @@ export function NextStepPrompt({ done, onRun, disabled = false }: GuidedScriptPr
         className="mt-0.5 block w-full text-left text-sm disabled:opacity-50"
       >
         <span className="font-medium text-accent-fg">“{step.say}”</span>
-        <span className="block text-xs text-fg-muted">{step.meaning}</span>
+        <span className="block text-xs text-fg-muted">
+          {disabled ? "Connecting…" : step.meaning}
+        </span>
       </button>
     </div>
   );
@@ -167,7 +169,9 @@ export function GuidedScript({ done, onRun, disabled = false }: GuidedScriptProp
         <h2 id="guided-script-title" className="text-sm font-semibold">
           Try these
         </h2>
-        <p className="text-xs text-fg-muted">Tap or speak the highlighted line.</p>
+        <p className="text-xs text-fg-muted">
+          {disabled ? "Connecting…" : "Tap or speak the highlighted line."}
+        </p>
       </div>
 
       <ol>{coreSteps.map((step, i) => renderStep(step, i))}</ol>
@@ -177,8 +181,9 @@ export function GuidedScript({ done, onRun, disabled = false }: GuidedScriptProp
           type="button"
           data-testid="more-scenarios-toggle"
           aria-expanded={moreOpen}
+          disabled={disabled}
           onClick={() => setMoreOpen((v) => !v)}
-          className="flex w-full items-center justify-between px-3.5 py-2 text-xs font-medium text-fg-muted hover:bg-sunken hover:text-fg"
+          className="flex w-full items-center justify-between px-3.5 py-2 text-xs font-medium text-fg-muted enabled:hover:bg-sunken enabled:hover:text-fg disabled:opacity-50"
         >
           <span>More scenarios ({extraSteps.length})</span>
           <ChevronDown

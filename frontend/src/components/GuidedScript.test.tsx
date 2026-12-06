@@ -1,6 +1,8 @@
-import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
-import { GuidedScript } from "./GuidedScript";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { GuidedScript, NextStepPrompt } from "./GuidedScript";
+
+afterEach(cleanup);
 
 describe("GuidedScript", () => {
   it("shows 3 core scenarios first and reveals secondary scenarios on expand", () => {
@@ -19,5 +21,26 @@ describe("GuidedScript", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /PG 16 md5_tls rotation chalega\?/i }));
     expect(onRun).toHaveBeenCalledTimes(1);
+  });
+
+  it("disables both prompts and every guided control on disconnect", () => {
+    const done = new Set(["ask", "correct"]);
+    const onRun = vi.fn();
+    const prompts = (disabled: boolean) => (
+      <>
+        <NextStepPrompt done={done} onRun={onRun} disabled={disabled} />
+        <GuidedScript done={done} onRun={onRun} disabled={disabled} />
+      </>
+    );
+    const { rerender } = render(prompts(false));
+    fireEvent.click(screen.getByTestId("more-scenarios-toggle"));
+    rerender(prompts(true));
+
+    expect(screen.getAllByText("Connecting…")).toHaveLength(2);
+    for (const button of screen.getAllByRole("button")) {
+      expect(button).toBeDisabled();
+      fireEvent.click(button);
+    }
+    expect(onRun).not.toHaveBeenCalled();
   });
 });

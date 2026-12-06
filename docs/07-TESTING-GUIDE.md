@@ -28,7 +28,7 @@ All commands run from the repo root in PowerShell unless stated otherwise.
 ## A. Offline suites (free, run before every commit)
 
 ```powershell
-# Backend: unit + integration (expect: 96 passed, 2 skipped on 6 Dec 2026)
+# Backend: unit + integration (174 passed, 2 skipped on 6 Dec 2026)
 cd backend; .\.venv\Scripts\python.exe -m pytest -c pyproject.toml --rootdir . ..\tests -q; cd ..
 cd backend; .\.venv\Scripts\python.exe -m ruff check app ..\tests ..\scripts; cd ..
 
@@ -36,10 +36,13 @@ cd backend; .\.venv\Scripts\python.exe -m ruff check app ..\tests ..\scripts; cd
 cd frontend
 pnpm exec tsc --noEmit
 pnpm lint
-pnpm test                                                          # expect: 11 passed
+pnpm test                                                          # 16 passed on 6 Dec 2026
 pnpm build                                                         # normal (next start)
 $env:SUTRA_STATIC_EXPORT="1"; $env:NEXT_PUBLIC_BACKEND_URL=""; pnpm build; Remove-Item Env:SUTRA_STATIC_EXPORT, Env:NEXT_PUBLIC_BACKEND_URL
 cd ..
+
+# Playwright E2E on the mock stack (6 passed on 6 Dec 2026)
+powershell -ExecutionPolicy Bypass -File scripts\run-e2e.ps1
 
 # Narrated browser walkthrough on the mock stack (expect: 13 passed; "12 pass · 0 gaps · 0 fail")
 powershell -ExecutionPolicy Bypass -File scripts\run-e2e-walkthrough.ps1
@@ -115,7 +118,7 @@ cd mock-services; .\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.
 # Terminal 2: backend in hybrid mode, capped at ONE Live session of max 300 s
 cd backend
 $env:SUTRA_ENV="hybrid"; $env:MOCK_SERVICES_URL="http://127.0.0.1:8010"; $env:VOICE_LIVE_ENABLED="true"
-$env:GOOGLE_GENAI_USE_VERTEXAI="true"; $env:GOOGLE_CLOUD_PROJECT="bwgemini-516403"
+$env:GOOGLE_GENAI_USE_VERTEXAI="true"; $env:GOOGLE_CLOUD_PROJECT="<your-gcp-project>"
 $env:GOOGLE_CLOUD_LOCATION="us-central1"; $env:GEMINI_LIVE_MODEL="gemini-3.8-live"
 $env:TEXT_LLM_PROVIDER="local"; $env:MAX_LIVE_SESSIONS="1"; $env:MAX_VOICE_SESSION_SEC="300"
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
@@ -207,7 +210,7 @@ Rehearsal evidence from 5 Dec is in `docs/06-GEMINI-LIVE-STATUS-M1-M2.md` §3.
 
 ## E. Hosted link checks (after the M3 deploy)
 
-Deploy (needs approval): `powershell -ExecutionPolicy Bypass -File infra\scripts\deploy-live.ps1` (use `-DryRun` first to print the plan). There is no access code. Get the URL with `$U = gcloud run services describe sutra-live --region us-central1 --project bwgemini-516403 --format "value(status.url)"`. **Never write the URL into the repo** (docs, evidence, commits); share it only in the hackathon submission.
+Set `$env:GOOGLE_CLOUD_PROJECT` to your GCP project. Deploy (needs approval): `powershell -ExecutionPolicy Bypass -File infra\scripts\deploy-live.ps1` (use `-DryRun` first to print the plan). There is no access code. Get the URL with `$U = gcloud run services describe sutra-live --region us-central1 --project $env:GOOGLE_CLOUD_PROJECT --format "value(status.url)"`. **Never write the URL into the repo** (docs, evidence, commits); share it only in the hackathon submission.
 
 Checks 1–5 are free; they open no Live session.
 
@@ -225,7 +228,7 @@ Checks 1–5 are free; they open no Live session.
 Cloud Logging query for Live sessions:
 
 ```powershell
-gcloud logging read 'resource.type="cloud_run_revision" AND resource.labels.service_name="sutra-live" AND textPayload:"live session"' --project bwgemini-516403 --freshness 2h --format "value(timestamp,textPayload)"
+gcloud logging read 'resource.type="cloud_run_revision" AND resource.labels.service_name="sutra-live" AND textPayload:"live session"' --project $env:GOOGLE_CLOUD_PROJECT --freshness 2h --format "value(timestamp,textPayload)"
 ```
 
 ### What resets on restart (Cloud Run scales to zero when idle)

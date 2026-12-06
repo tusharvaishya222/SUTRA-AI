@@ -164,7 +164,7 @@ Only `.env` values change—zero application code rewrites.
 | `GEMINI_EMBEDDING_MODEL` | `mock-embed` | `gemini-embedding-001` | `gemini-embedding-001` |
 | `DATABASE_URL` | `sqlite+aiosqlite:///./sutra.db` | `sqlite+aiosqlite:///./sutra.db` | `postgresql+asyncpg://...` (Cloud SQL) |
 | `ARTIFACT_BUCKET` | `./data/artifacts` | `./data/artifacts` | `gs://sutra-artifacts-sutra-bwg-hackathon` |
-| `MOCK_SERVICES_URL` | `http://localhost:8010` | `http://localhost:8010` | `https://sutra-mock-services-....run.app` |
+| `MOCK_SERVICES_URL` | `http://localhost:8010` | `http://localhost:8010` | `<mock-services-url>` |
 
 ### Cutover Smoke Checklist
 1. **After switching to `hybrid`:** Run `uv run --directory backend pytest tests/benchmarks/test_fb01_noisy_hinglish.py -m benchmark` and `test_fb02_pr_drift_scale.py` to verify live Gemini Live audio latency and Gemini 4 Neon PR drift accuracy.

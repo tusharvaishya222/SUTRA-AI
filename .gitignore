@@ -24,13 +24,16 @@ blob-report/
 
 # Local environment & secrets
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
 *.pem
 *.key
+*.p12
+*.pfx
 service-account*.json
 credentials.json
 adc.json
+application_default_credentials.json
 
 # Local mock databases & runtime artifacts
 *.db
@@ -68,3 +71,6 @@ fixtures/audio/live/*.m4a
 
 # M3 reviewer access code written by infra/scripts/deploy-live.ps1 (never commit)
 infra/.live-access-code
+
+# Internal rehearsal notes
+/docs/handoff-demo-session.md

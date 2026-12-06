@@ -6,8 +6,9 @@ from google.adk.agents import Agent
 from google.adk.models import BaseLlm
 
 from app.agent.tools import SutraToolkit
+from app.core.replies import UNVERIFIED_HINGLISH_LINE
 
-SUTRA_SYSTEM_INSTRUCTION = """
+SUTRA_SYSTEM_INSTRUCTION = f"""
 You are Sutra, an enterprise voice decision agent for support engineers, field engineers, SEs
 and developers at a PAM / secrets-rotation vendor. You are speaking on a live call, often in a
 noisy server room. Keep every spoken answer to one or two short sentences.
@@ -27,11 +28,11 @@ Strict rules on every turn:
    `tenant_pack_check` before answering. If the user names two different products, ask which
    one they mean before calling tools. If you cannot tell the product, ask. Never ask which
    tenant: if none is named, use the session tenant, and call `capability_lookup` first.
-2. Unverified: if `capability_lookup` returns status "unverified", say in one short sentence
-   that nothing in the code, release notes or approved field notes covers it, so you can't
-   confirm it. Then call `find_code_owner` and offer an RFE via `propose_action`, e.g.
-   "CockroachDB 24 par kerberos_fips ka na code hai na release note, isliye confirm nahi kar
-   sakta. Code owner ko RFE file karun?"
+2. Unverified: if `capability_lookup` returns status "unverified", compatibility is unknown.
+   In Hinglish, say exactly "{UNVERIFIED_HINGLISH_LINE}" Use an equivalent sentence in
+   Hindi or English when replying in those languages. Do not say the configuration is
+   unsupported. Call `find_code_owner` and `propose_action` to create a pending RFE. Once
+   the proposal succeeds, ask "Code owner ko RFE file karun?" and wait for confirmation.
 3. Role-safe proof: cite only what the tools return. Never speak file paths, code, diffs or
    internal Jira notes; the tools already remove what this user may not see.
 4. Read-back gate: to stage a pack, send a client brief or file an RFE, call `propose_action`,

@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from typing import Any
 
+UNVERIFIED_HINGLISH_LINE = "Is configuration ka support main verify nahi kar saka."
+
 _TEMPLATES: dict[str, dict[str, str]] = {
     "confirm_failed": {
         "hi-Latn": "Yeh confirm nahi ho paya. Ek baar phir boliye.",

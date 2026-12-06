@@ -129,7 +129,36 @@ class FakeGeminiLive:
             if req.content is None:
                 continue  # audio blobs: the fake ignores them
             text = req.content.parts[0].text
-            if "chalega" in text:
+            if text == "CockroachDB 24 kerberos_fips rotation FinBank pe milega?":
+                connector = "cockroachdb-24-connector"
+                lookup = await kit.capability_lookup(
+                    "CockroachDB 24", "rotate_password", "kerberos_fips", connector
+                )
+                assert lookup["status"] == "unverified"
+                owner = await kit.find_code_owner(connector)
+                prop = await kit.propose_action(
+                    "create_rfe_ticket",
+                    "finbank",
+                    {
+                        "product": "CockroachDB 24",
+                        "connector": connector,
+                        "requested_capability": "kerberos_fips password rotation",
+                        "owner_handle": owner["primary_owner"],
+                    },
+                    "Code owner ko RFE file karun?",
+                )
+                action_id = prop["action_id"]
+                yield _audio()
+                yield _say(
+                    "Is configuration ka support main verify nahi kar saka. "
+                    "Code owner ko RFE file karun?"
+                )
+                yield _ev(turn_complete=True)
+            elif text == "Nahi":
+                self.log.append(await kit.execute_confirmed_action(action_id))
+                yield _say("Theek hai, RFE file nahi kiya.")
+                yield _ev(turn_complete=True)
+            elif "chalega" in text:
                 await kit.capability_lookup(
                     "PostgreSQL 16", "rotate_password", "scram-sha-256", "pg-connector"
                 )
@@ -257,6 +286,31 @@ async def test_live_conditional_yes_does_not_execute(live_app) -> None:
     assert all(r["ok"] is False for r in fake.log)
     state = (await mock_client.get("/inspection/state")).json()
     assert state["sent_briefs_count"] == 0 and state["staged_packs_count"] == 0
+
+
+@pytest.mark.integration
+async def test_live_unverified_rfe_decline_leaves_no_ticket(live_app) -> None:
+    make, mock_client = live_app
+    app, fake = make()
+    with TestClient(app) as client, client.websocket_connect(_url("live-unverified")) as ws:
+        ws.receive_json()
+        ws.send_json({
+            "type": "text.utterance",
+            "text": "CockroachDB 24 kerberos_fips rotation FinBank pe milega?",
+        })
+        answer, seen = _recv_until(ws, lambda d: d.get("speaker") == "agent")
+        assert "verify nahi kar saka" in answer["text"]
+        proposal = next(e for e in seen if e["type"] == "action.proposal")
+        assert proposal["action_type"] == "create_rfe_ticket"
+
+        ws.send_json({"type": "text.utterance", "text": "Nahi"})
+        cancelled, _ = _recv_until(ws, lambda d: d.get("status") == "cancelled")
+        assert cancelled["action_id"] == proposal["action_id"]
+        _recv_until(ws, lambda d: d.get("speaker") == "agent")
+
+    assert fake.log and fake.log[-1]["ok"] is False
+    state = (await mock_client.get("/inspection/state")).json()
+    assert state["rfe_tickets_count"] == 0
 
 
 @pytest.mark.integration
@@ -778,6 +832,8 @@ async def test_rfe_offered_out_loud_without_a_card_is_filed_after_one_note(monke
     await bridge._maybe_nudge()
     notes = [t for t in bridge.queue.texts if "create_rfe_ticket" in t]
     assert len(notes) == 1
+    assert "Is configuration ka support main verify nahi kar saka." in notes[0]
+    assert 'ask "Code owner ko RFE file karun?" and wait for confirmation' in notes[0]
 
 
 @pytest.mark.integration

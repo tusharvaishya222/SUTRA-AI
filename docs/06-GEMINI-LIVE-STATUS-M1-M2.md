@@ -9,7 +9,7 @@
 | **M2** | Live smoke tests + full FinBank rehearsal with a real mic on Gemini Live | **Done** (5 Dec 2026) |
 | **7-case check** | 5 products × 4 tenants × all outcomes in one Live session | **7/7** on run 3 (6 Dec 2026), see [07 Testing Guide](07-TESTING-GUIDE.md) §C |
 | **M3** | Minimal Cloud Run hosting, reviewer HTTPS/WSS link | **Deployed** 6 Dec 2026 as Cloud Run service `sutra-live` (the URL is shared only in the hackathon submission, never in this repo); no access code; checks without a Live session pass; agent audio confirmed audible on the hosted link (revision `sutra-live-00005-t5l`) |
-| **M4** | Budget/billing verification, handoff report | **Done** (6 Dec 2026: budget alerts at 25/50/75%; spend covered by promotional credits) |
+| **M4** | Budget/billing verification | **Done** (6 Dec 2026: budget alerts at 25/50/75%; spend covered by promotional credits) |
 | **Agent Engine** | Sutra Decision Agent (ADK) deployed to Vertex AI Agent Engine | **Deployed** (6 Dec 2026: role check passes across 3 identities via `agent-engine-smoke.py`) |
 | **Gemini Enterprise** | Enterprise app registration & SSO chat UI | **Not done** (no Gemini Enterprise app on the project) |
 | Recording | 1–2 minute demo video | **Pending** |
@@ -19,11 +19,12 @@
 
 ## 1. Scope decision (supersedes the older phase plans in 02/04/05)
 
-- **In scope:** native audio-to-audio with **Gemini Live (`gemini-3.8-live`) on Vertex AI (`us-central1`)**, **Vertex AI Agent Engine** (`gemini-3.5-flash` via `infra/scripts/deploy-agent-engine.py`), plus minimal Cloud Run hosting (M3).
+- The initial scope covered native audio-to-audio with **Gemini Live (`gemini-3.8-live`) on Vertex AI (`us-central1`)** in the team's GCP project, plus minimal Cloud Run hosting (M3). Agent Engine was outside that scope.
+- **6 Dec 2026** — The ADK Decision Agent was deployed to Vertex AI Agent Engine in `us-central1` using `gemini-3.5-flash` via `infra/scripts/deploy-agent-engine.py`. Its seven tools call the Cloud Run backend via `POST /api/agent-tools/*`. Gemini Enterprise remains unregistered.
 - **Out of scope for the submission:** the Gemini Enterprise trial and workspace chat registration, Cloud SQL, BigQuery, Cloud Storage.
-- **Hybrid mode (`SUTRA_ENV=hybrid`):** Gemini Live is the **only** cloud call. Text answers, drift and embeddings stay local and deterministic (`TEXT_LLM_PROVIDER=local`, the default). `TEXT_LLM_PROVIDER=vertex` is opt-in.
+- The hybrid voice path (`SUTRA_ENV=hybrid`) calls Gemini Live for audio. With the default `TEXT_LLM_PROVIDER=local`, text answers, drift and embeddings stay local and deterministic. `TEXT_LLM_PROVIDER=vertex` is opt-in. Agent Engine runs as a separate cloud service.
 - **Enterprise actions are mocked:** staging portal, mailer, Jira, Slack and tenant CRM run as `mock-services` on `127.0.0.1:8010`.
-- **Credentials:** local development uses Application Default Credentials (`gcloud auth application-default login`). No Google keys live in the repo, `.env`, the browser or chat. Hosting (M3) will use a dedicated Cloud Run service account with `roles/aiplatform.user`.
+- **Credentials:** local development uses Application Default Credentials (`gcloud auth application-default login`). No Google keys live in the repo, `.env`, the browser or chat. Hosting (M3) uses a dedicated Cloud Run service account with `roles/aiplatform.user`.
 
 ---
 
@@ -113,9 +114,9 @@ Rehearsal lines: "FinBank pe Postgres sixteen, scram-sha-256 password rotation c
 
 ---
 
-## 6. Pending
+## 6. Hosting, billing and submission checklist
 
-### M3 — minimal Cloud Run hosting (code ready; deploy needs separate approval)
+### M3 — minimal Cloud Run hosting (deployed)
 - [x] One image (`infra/Dockerfile.live`): static UI export + API + `/ws/voice` on one origin; mock services on `127.0.0.1:8010` inside the container only.
 - [x] SQLite seeded at build time, copied fresh on every start. What resets is listed in [07 §E](07-TESTING-GUIDE.md#what-resets-on-restart-cloud-run-scales-to-zero-when-idle).
 - [x] `deploy-live.ps1`: min 0 / max 1, concurrency 10, 900 s timeout, `LIVE_IDLE_SEC=120`, `MAX_VOICE_SESSION_SEC=300`, `MAX_LIVE_SESSIONS=20` per instance start, 5 per reviewer.
@@ -137,9 +138,9 @@ Rehearsal lines: "FinBank pe Postgres sixteen, scram-sha-256 password rotation c
 - Deploy fixes found on the way: pnpm pinned (instead of corepack); `numpy` moved from dev to runtime dependencies (the first revision crashed on import).
 - Note: Live budget counters are in memory, so they reset when the instance restarts. With no access code, keeping the URL private (submission only) and the caps above are the only limits.
 
-### M4 — budget and handoff
-- [x] Budget confirmed (6 Dec 2026, Console → Billing → Budgets & alerts): "BWGemini monthly budget", monthly, ₹4,652 (≈ $50), project BWGemini only, alerts at **25%, 50% and 75%** of actual spend, emailed to billing admins and users. Promotional credits are **not** subtracted, so the alerts track real usage even while the hackathon credit pays for it. No spend cap.
-- [x] Costs posted for 1–6 Dec 2026 (project `bwgemini-516403`, by SKU), every line fully offset by the promotion (subtotal ₹0.00):
+### M4 — budget and billing
+- [x] Budget confirmed (6 Dec 2026, Console → Billing → Budgets & alerts): ₹4,652 (≈ $50) per month for the team's GCP project, with alerts at **25%, 50% and 75%** of actual spend emailed to billing admins and users. Promotional credits are **not** subtracted, so the alerts track real usage even while the hackathon credit pays for it. No spend cap.
+- [x] Costs posted for 1–6 Dec 2026 (the team's GCP project, by SKU), every line fully offset by the promotion (subtotal ₹0.00):
 
   | Service | SKU | Usage | Cost |
   | :--- | :--- | ---: | ---: |
@@ -153,12 +154,13 @@ Rehearsal lines: "FinBank pe Postgres sixteen, scram-sha-256 password rotation c
   | **Total** | | | **₹88.65** (₹88.47 after ₹0.18 savings) |
 
   Gemini Live is ≈ 99.8% of the cost; hosting and builds are under ₹0.20. Credit "Marketing - Build with Gemini SU Hackathon India": ₹9,434.53 of ₹9,523 left (₹88.47 used, matching the budget), expires 31 Dec 2026.
+### Handoff
 - [ ] Final handoff: commands, files, tests, native-audio evidence, URL/access, remaining verification.
 
 ### Recording (1–2 minutes)
-- [ ] Use the rehearsal flow above on the hosted link (or localhost if M3 is not approved), with headphones.
+- [ ] Use the rehearsal flow above on the hosted link with headphones.
 - [ ] Show the on-screen numbers: time to first audio, barge-in ms, "Agent audio played", and the STG-1001-style receipt.
 
 ### Submission
-- [ ] Hackathon form: link (M3), video, and the description *"Gemini Live on Google Cloud with mocked enterprise actions"*.
+- [ ] Submit the M3 link, video and the description at the top of this document in the hackathon form.
 - [ ] Deadline: **6 Dec 2026, 11:59 p.m. IST**.

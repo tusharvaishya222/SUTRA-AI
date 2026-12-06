@@ -14,10 +14,13 @@
  * Run via: powershell -File scripts/record-demo.ps1
  */
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import http from "node:http";
 import { expect, test, type Page } from "@playwright/test";
 
 const TYPE_ALL = process.env.DEMO_TYPE === "1";
+const REHEARSE = process.env.DEMO_REHEARSE === "1";
+const PHONE_PROMPTER = !TYPE_ALL || REHEARSE;
 /** How long to listen for the spoken line before typing it instead. */
 const SPEAK_TIMEOUT_MS = Number(process.env.DEMO_SPEAK_TIMEOUT_MS ?? 9_000);
 const REPLY_TIMEOUT_MS = 25_000;
@@ -35,6 +38,12 @@ function note(line: string) {
   const secs = ((Date.now() - t0) / 1000).toFixed(0).padStart(3);
   log.push(`${secs}s ${line}`);
   console.log(`   ${secs}s ${line}`);
+}
+
+async function paceAt(seconds: number) {
+  if (!PHONE_PROMPTER) return;
+  const remaining = t0 + seconds * 1000 - Date.now();
+  if (remaining > 0) await page.waitForTimeout(remaining);
 }
 
 // ---------- phone prompter (mic mode): display only ----------
@@ -97,7 +106,7 @@ const PROMPTER_HTML = `<!doctype html>
 </script></body></html>`;
 
 async function startPrompter(): Promise<void> {
-  if (TYPE_ALL) return;
+  if (!PHONE_PROMPTER) return;
   prompter = http.createServer((req, res) => {
     const url = new URL(req.url ?? "/", "http://localhost");
     if (url.pathname === "/events") {
@@ -131,7 +140,7 @@ async function stopPrompter() {
 async function cue(c: Cue) {
   currentCue = c;
   sseClients.forEach((r) => r.write(`data: ${JSON.stringify(c)}\n\n`));
-  if (TYPE_ALL) {
+  if (TYPE_ALL && !c.presenterOnly) {
     await drawDesktop(c);
   } else if (c.presenterOnly || !DESKTOP_CAPTIONS) {
     await hideCue();
@@ -283,7 +292,7 @@ async function turn(t: Turn) {
   const agents = await agentBubbles().count();
   const systems = await systemBubbles().count();
   // Barge-in: stop Sutra's audio first so the line is spoken into silence and heard clearly.
-  if (t.bargeIn && !TYPE_ALL) await page.getByTestId("barge-in-btn").click().catch(() => {});
+  if (t.bargeIn && PHONE_PROMPTER) await page.getByTestId("barge-in-btn").click().catch(() => {});
   await cue({ step: t.step, title: t.title, say: t.say, meaning: t.meaning, tone: "speak" });
   note(`${t.step}: say "${t.say}"`);
 
@@ -291,11 +300,12 @@ async function turn(t: Turn) {
   if (!TYPE_ALL) {
     spoke = await waitUntil(async () => (await userBubbles().count()) > users, SPEAK_TIMEOUT_MS);
   } else {
-    await page.waitForTimeout(600);
+    const speakingMs = Math.min(SPEAK_TIMEOUT_MS, 750 + t.say.trim().split(/\s+/).length * 350);
+    await page.waitForTimeout(REHEARSE ? speakingMs : 600);
   }
   if (!spoke) {
     if (!TYPE_ALL) note(`${t.step}: not heard, typing it`);
-    if (t.bargeIn) await page.getByTestId("barge-in-btn").click().catch(() => {});
+    if (t.bargeIn && !PHONE_PROMPTER) await page.getByTestId("barge-in-btn").click().catch(() => {});
     await typeLine(t.say);
   }
   // Your line is done: the phone shows what comes next while Sutra answers.
@@ -307,7 +317,7 @@ async function turn(t: Turn) {
     async () =>
       (await agentBubbles().count()) > agents ||
       (await systemBubbles().count()) > systems ||
-      (!!t.leaveSpeaking && (await speakingStatus().count()) > 0),
+      (!!t.leaveSpeaking && (await page.getByTestId("ttfa-badge").isVisible())),
     REPLY_TIMEOUT_MS,
   );
   if (!replied) note(`${t.step}: no reply`);
@@ -350,8 +360,20 @@ async function answersSinceLastUser(): Promise<string[]> {
       .map((el) => el.querySelector("p.whitespace-pre-wrap")?.textContent ?? "");
   });
 }
-const isRealAcmeAnswer = (text: string) =>
-  /acme|chalega|support|v3\.\d|scram/i.test(text) && !/waiting|moment|ek second|ruk(o|iye)/i.test(text);
+const unverifiedWording =
+  /unverified|not verified|(?:verify|verified|confirm) nah[ií]|can(?:not|[’']t) (?:verify|confirm)|no evidence|na code hai na release note|पुष्टि नहीं/i;
+const unsupportedWording = /\b(?:unsupported|not supported|support nahi hai|support nahi karta)\b/i;
+
+function hasAgentEngineProof() {
+  const path = process.env.DEMO_AGENT_ENGINE_PROOF;
+  if (!path) return false;
+  const report = readFileSync(path, "utf8");
+  for (const verdict of ["provenance", "no_provenance", "refused"]) {
+    expect(report, `Agent Engine smoke evidence for ${verdict}`).toContain(`expected ${verdict}: PASS`);
+  }
+  expect(report).toMatch(/^ALL PASS\s*$/m);
+  return true;
+}
 
 const hasBrief = async () => (await page.getByTestId("generated-brief-link").count()) > 0;
 
@@ -390,6 +412,7 @@ test.describe.configure({ mode: "serial" });
 
 test("Sutra demo", async ({ page: p, context }) => {
   page = p;
+  const hasEngineProof = hasAgentEngineProof();
   if (!TYPE_ALL) {
     // The recording must not show the lines to say: hide the app's "Try these" script panel
     // (the phone prompter replaces it) and let the call use the full width.
@@ -417,14 +440,19 @@ test("Sutra demo", async ({ page: p, context }) => {
   await waitConnected().catch(() => note("voice page slow to connect during warm-up"));
   await page.goto("/");
   await expect(page.getByRole("link", { name: /Start the call/i })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole("heading", {
+    name: "Ask what the product supports. Get the answer from the code.",
+  })).toBeVisible();
 
   // Countdown on the phone only, then recording starts by itself.
   const first = "PG 16 md5_tls rotation chalega?";
-  if (!TYPE_ALL) {
+  if (PHONE_PROMPTER) {
     for (let s = 5; s > 0; s--) {
       await cue({
-        title: `Recording starts in ${s}…`,
-        hint: AUTO_RECORD ? "Headphones on. Nothing to press." : "Press Win+Alt+R now.",
+        title: `${REHEARSE ? "Rehearsal" : "Recording"} starts in ${s}…`,
+        hint: REHEARSE ? "Practice each red cue. The runner will type your line." : (
+          AUTO_RECORD ? "Headphones on. Nothing to press." : "Press Win+Alt+R now."
+        ),
         next: first,
         presenterOnly: true,
       });
@@ -439,19 +467,19 @@ test("Sutra demo", async ({ page: p, context }) => {
 
   // 1. Landing page
   await cue({
-    step: "1 / 6 · The problem",
-    title: "Docs lag the code. On a customer call, engineers can't read the source, so they escalate.",
+    step: "1 / 6 · The question",
+    title: "Ask what the product supports. Get the answer from the code.",
     next: first,
   });
-  await page.waitForTimeout(3500);
+  await page.waitForTimeout(3000);
   await page.getByRole("link", { name: /Start the call/i }).click();
 
   // 2. Voice call
   await waitConnected();
   await expect(page.getByTestId("voice-mode-badge"))
-    .toHaveText(/Gemini Live/, { timeout: 10_000 })
-    .catch(() => note("Gemini Live not reported; continuing with the text engine"));
+    .toHaveText(/Gemini Live/, { timeout: 10_000 });
   note(`voice mode: ${(await page.getByTestId("voice-mode-badge").textContent()) ?? ""}`);
+  await paceAt(10);
   await setMic(true);
 
   await turn({
@@ -462,9 +490,11 @@ test("Sutra demo", async ({ page: p, context }) => {
     leaveSpeaking: true,
     next: "Ruko—auth scram-sha-256 hai!",
   });
-  // Cut in once Sutra is a couple of seconds into its answer.
-  await waitUntil(async () => (await speakingStatus().count()) > 0, 5000);
-  await page.waitForTimeout(2000);
+  // Sources attach to finalized transcript bubbles. Give them a moment without
+  // waiting for the first answer to finish before cutting in.
+  await expect(page.getByTestId("ttfa-badge")).toBeVisible();
+  const firstProof = page.getByTestId("proof-pill").first();
+  await waitUntil(() => firstProof.isVisible(), 1000);
   await turn({
     step: "2 / 6 · Interrupt",
     title: "Cut in mid-answer and correct it.",
@@ -488,7 +518,24 @@ test("Sutra demo", async ({ page: p, context }) => {
       next: "Haan bhej do",
     });
   }
+  const stopMetric = page.getByTestId("barge-in-badge");
+  await expect.soft(stopMetric).toBeVisible();
+  if (await stopMetric.isVisible()) {
+    const stopped = (await stopMetric.textContent())?.trim() ?? "";
+    note(stopped);
+    await stopMetric.scrollIntoViewIfNeeded();
+    await cue({
+      step: "2 / 6 · Barge-in",
+      title: `${stopped}. SCRAM needs v3.9, and FinBank runs v3.8.`,
+      next: "Haan bhej do",
+    });
+    await page.waitForTimeout(1400);
+  }
+  await expect.soft(firstProof).toContainText(/release manifest/i);
+  await expect(firstProof.getByTestId("dev-provenance")).toHaveCount(0);
+  await expect.soft(page.getByTestId("proof-pill").last()).toContainText("PAM-4821");
   await page.getByTestId("confirmation-card").scrollIntoViewIfNeeded().catch(() => {});
+  await expect.soft(page.getByTestId("brief-edit"), "Editable upgrade brief").toBeVisible();
 
   // 3. Check and edit the client brief before anyone says yes.
   if ((await page.getByTestId("brief-edit").count()) > 0) {
@@ -512,9 +559,11 @@ test("Sutra demo", async ({ page: p, context }) => {
       10_000,
     );
     note(`brief edit ${saved ? "saved" : "NOT saved"}`);
+    expect.soft(saved, "The brief includes the saved edit").toBe(true);
     await letSutraTalk(4000);
   }
 
+  await paceAt(45);
   await turn({
     step: "3 / 6 · Approve by voice",
     title: "Nothing happens until the engineer says yes.",
@@ -538,26 +587,51 @@ test("Sutra demo", async ({ page: p, context }) => {
     });
   }
   const briefLink = page.getByTestId("generated-brief-link");
+  await expect.soft(briefLink, "Approval generates a brief link").toBeVisible();
   if (await briefLink.count()) {
+    await setMic(false);
     await briefLink.scrollIntoViewIfNeeded().catch(() => {});
-    await cue({
-      step: "3 / 6 · Done",
-      title: "v3.9 staged. The edited brief is emailed, with no source code in it.",
-      tone: "ok",
-      next: "CockroachDB 24 kerberos_fips rotation FinBank pe milega?",
-    });
-    await page.waitForTimeout(2500);
+    const callPage = page;
+    const briefHref = await briefLink.getAttribute("href");
+    if (!briefHref?.match(/^\/briefs\/?\?id=/)) throw new Error("Expected a relative client brief link");
+    const briefPage = await context.newPage();
+    try {
+      page = briefPage;
+      await page.goto(new URL(briefHref, callPage.url()).href);
+      await page.bringToFront();
+      await expect(page).toHaveURL(/\/briefs\/?\?id=[^&]+/);
+      const brief = page.getByTestId("verified-brief-card");
+      await expect(brief).toContainText("No source code or internal file paths");
+      await expect(brief).not.toContainText(/internal\/builtin\/|\.go:\d+/);
+      await cue({
+        step: "3 / 6 · Customer-safe brief",
+        title: "The upgrade is staged and the client brief is ready, with customer-safe sources.",
+        tone: "ok",
+        next: "CockroachDB 24 kerberos_fips rotation FinBank pe milega?",
+      });
+      await page.waitForTimeout(2200);
+    } finally {
+      await briefPage.close();
+      page = callPage;
+      await page.bringToFront();
+    }
+    await setMic(true);
   }
 
   // 4. Something Sutra can't verify
+  await paceAt(65);
   await turn({
     step: "4 / 6 · Unknown territory",
     title: "Ask about something with no evidence either way.",
     say: "CockroachDB 24 kerberos_fips rotation FinBank pe milega?",
     meaning: "Can FinBank get Kerberos FIPS rotation on CockroachDB 24?",
-    until: hasRfeCard,
-    untilMs: 12_000,
+    until: async () => (await hasRfeCard()) &&
+      (await answersSinceLastUser()).some((line) => unverifiedWording.test(line)),
+    untilMs: 18_000,
   });
+  const unknownAnswer = (await answersSinceLastUser()).join(" ");
+  expect.soft(unknownAnswer, "The unknown capability is described as unverified").toMatch(unverifiedWording);
+  expect.soft(unknownAnswer, "Missing evidence is never presented as unsupported").not.toMatch(unsupportedWording);
   if (!(await hasRfeCard())) {
     note("no RFE card; asking Sutra to propose the RFE");
     await turn({
@@ -569,10 +643,15 @@ test("Sutra demo", async ({ page: p, context }) => {
       untilMs: 12_000,
     });
   }
+  const offeredRfe = await hasRfeCard();
+  expect.soft(offeredRfe, "The unknown connector produces an RFE proposal").toBe(true);
+  const safeReply = unverifiedWording.test(unknownAnswer) && !unsupportedWording.test(unknownAnswer);
   await cue({
     step: "4 / 6 · No guessing",
-    title: "No code or release note covers this, so Sutra won't guess. It offers an RFE to the code owner.",
-    tone: "ok",
+    title: safeReply && offeredRfe
+      ? "Sutra couldn't verify support for this configuration and offers an RFE to the code owner."
+      : "The unverified answer or RFE offer needs another take.",
+    tone: safeReply && offeredRfe ? "ok" : "warn",
     next: "Nahi",
   });
   await page.waitForTimeout(2000);
@@ -583,70 +662,28 @@ test("Sutra demo", async ({ page: p, context }) => {
     meaning: "No.",
     until: async () => !(await hasCard()),
     untilMs: 10_000,
-    next: "PG 16 scram-sha-256 rotation AcmeBank pe chalega?",
   });
   await expectNoStaleCard("after saying Nahi");
+  await expect(systemBubbles().getByText("Cancelled. Nothing changed.")).toBeVisible();
 
-  // 5. Same question, developer view
+  // 5. Role ACL and real PR drift in the console.
   await setMic(false);
-  await cue({
-    step: "5 / 6 · Who is asking matters",
-    title: "Same question as a core developer, now with the source file and line.",
-    next: "PG 16 scram-sha-256 rotation AcmeBank pe chalega?",
-  });
-  await selectRole("core_dev");
-  await waitConnected();
-  // The new session dropped the unanswered RFE; its card must be gone, not waiting for a yes.
-  await expectNoStaleCard("after switching to core developer");
-  await setMic(true);
-  await turn({
-    step: "5 / 6 · Developer view",
-    title: "Ask the SCRAM question for another customer.",
-    say: "PG 16 scram-sha-256 rotation AcmeBank pe chalega?",
-    meaning: "Will SCRAM-SHA-256 rotation work for AcmeBank?",
-    // Wait for the real answer, not a filler line ("Still waiting on that result.").
-    until: async () =>
-      (await page.getByTestId("dev-provenance").count()) > 0 &&
-      (await answersSinceLastUser()).some(isRealAcmeAnswer),
-    untilMs: 20_000,
-  });
-  await expectNoStaleCard("after the AcmeBank answer");
-  const acmeAnswers = await answersSinceLastUser();
-  const realAnswer = acmeAnswers.some(isRealAcmeAnswer);
-  if (!realAnswer) note(`BUG: no real AcmeBank answer, Sutra said: ${JSON.stringify(acmeAnswers)}`);
-  expect(realAnswer, "Sutra answered the AcmeBank question").toBe(true);
-  // The developer file:line must sit on the answer to this question, not an older bubble.
-  const onAnswer = await page.evaluate(() => {
-    const items = Array.from(
-      document.querySelectorAll('[data-testid="voice-transcript"] [data-speaker]'),
-    );
-    let lastUser = -1;
-    items.forEach((el, i) => {
-      if (el.getAttribute("data-speaker") === "user") lastUser = i;
-    });
-    const answers = items.slice(lastUser + 1).filter((el) => el.getAttribute("data-speaker") === "agent");
-    return answers.some((el) => el.querySelector('[data-testid="dev-provenance"]') !== null);
-  });
-  if (!onAnswer) note("BUG: the developer file:line is not on the AcmeBank answer");
-  expect(onAnswer, "dev provenance on the AcmeBank answer").toBe(true);
-  await page.getByTestId("dev-provenance").last().scrollIntoViewIfNeeded().catch(() => {});
-  await cue({
-    step: "5 / 6 · Source code (developers only)",
-    title: "Real openbao/openbao file and line numbers. Support engineers never see these.",
-    tone: "ok",
-  });
-  await page.waitForTimeout(3000);
-  await setMic(false);
-
-  // Keep what Sutra said in the log, to check its language after the take.
   const said = await agentBubbles().allTextContents().catch(() => [] as string[]);
   note(`Sutra said:\n${said.map((s) => `        - ${s.trim()}`).join("\n")}`);
-
-  // 6. Console: real merged PR
   await page.goto("/console");
+  const provenance = page.getByTestId("matrix-provenance-footer");
+  await expect(provenance).toContainText("You see release notes only");
   await selectRole("core_dev");
+  await expect(provenance).toContainText(/internal\/builtin\/database\/postgresql\/scram\/scram\.go:\d+/);
+  await provenance.scrollIntoViewIfNeeded();
   await cue({
-    step: "6 / 6 · Docs that drift from the code",
+    step: "5 / 6 · Source provenance",
+    title: "Core developers can trace this capability to an exact OpenBao file and line.",
+    tone: "ok",
+  });
+  await page.waitForTimeout(2200);
+  await cue({
+    step: "5 / 6 · Docs that drift from the code",
     title: "Re-checking a real merged openbao PR: #1923 added Valkey connection_url without docs.",
   });
   const select = page.getByTestId("real-pr-select");
@@ -658,31 +695,38 @@ test("Sutra demo", async ({ page: p, context }) => {
   await page.getByTestId("replay-real-pr-btn").click();
   const result = page.getByTestId("replay-result");
   await expect(result).toBeVisible({ timeout: 30_000 });
+  await expect(result).toHaveAttribute("data-verdict", "caught");
   note(`replay verdict: ${await result.getAttribute("data-verdict")}`);
   await cue({
-    step: "6 / 6 · Caught",
-    title: "Sutra flags it, matching the human label. A developer can fix the doc here.",
+    step: "5 / 6 · Caught",
+    title: "Sutra catches the missing Valkey documentation on this merged PR.",
     tone: "ok",
   });
   await page.waitForTimeout(2500);
-  const card = page.locator('[data-testid^="drift-card-"]', { hasText: "valkey-connector" }).first();
-  if (await card.count()) {
-    await card.scrollIntoViewIfNeeded();
-    await page.waitForTimeout(1000);
-    const fix = card.locator('[data-testid^="fix-drift-"]');
-    if (await fix.count()) await fix.click();
-    await page.waitForTimeout(1500);
+  // 6. Close with actual Agent Engine smoke evidence when it was provided.
+  if (hasEngineProof) {
+    await paceAt(85);
+    await cue({
+      step: "6 / 6 · Vertex AI Agent Engine · 3 identity checks passed",
+      title: "Tool results · Core developer: file:line · Support engineer: release citations · Unknown user: refused (403)",
+      tone: "ok",
+    });
+    note("Agent Engine proof shown");
+    await page.waitForTimeout(4200);
+    await cue({
+      title: "Same ADK agent, same server-enforced ACLs across Gemini Live voice and Vertex AI Agent Engine.",
+      tone: "ok",
+    });
+    await page.waitForTimeout(2600);
+  } else {
+    note("Agent Engine proof omitted because no smoke report was provided");
   }
-
-  // End card
-  await page.evaluate(() => window.scrollTo({ top: 0, behavior: "smooth" }));
-  await cue({
-    title: "Sutra answers from the code, by voice, in Hinglish. Nothing changes until you say yes.",
-    tone: "ok",
-  });
-  await page.waitForTimeout(3500);
+  await paceAt(105);
   note("done");
-  if (!TYPE_ALL) {
+  if (REHEARSE) {
+    await cue({ title: "Rehearsal complete.", presenterOnly: true });
+    await page.waitForTimeout(1200);
+  } else if (!TYPE_ALL) {
     toggleRecording("stopped");
     await cue({ title: "Done. Recording stopped.", hint: "The video is in Videos\\Captures.", presenterOnly: true });
     await page.waitForTimeout(1500);

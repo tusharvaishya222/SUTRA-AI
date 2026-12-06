@@ -359,24 +359,27 @@ export default function VoicePage() {
 
   const sendUtterance = (text: string) => {
     const trimmed = text.trim();
-    if (!trimmed || !connected) return;
+    if (!trimmed || !connected || !clientRef.current?.sendUtterance(trimmed)) return false;
     void ensurePlayback();
-    clientRef.current?.sendUtterance(trimmed);
     setInputText("");
     setThinking(true);
     if (thinkingTimerRef.current) clearTimeout(thinkingTimerRef.current);
     thinkingTimerRef.current = setTimeout(() => setThinking(false), 15000);
+    return true;
   };
 
   const handleBargeIn = () => {
+    if (!connected) return;
     playbackNodeRef.current?.port.postMessage({ type: "flush" });
     clientRef.current?.triggerBargeIn();
   };
 
   const runStep = (step: ScriptStep, text: string) => {
+    if (!connected) return;
     if (step.isBargeIn) handleBargeIn();
-    sendUtterance(text);
-    setDoneSteps((prev) => new Set(prev).add(step.id));
+    if (sendUtterance(text)) {
+      setDoneSteps((prev) => new Set(prev).add(step.id));
+    }
   };
 
   const tenant = TENANTS.find((t) => t.id === tenantId) ?? TENANTS[0];
@@ -554,7 +557,7 @@ export default function VoicePage() {
               {(micActive || speaking || thinking) && (
                 <span aria-hidden className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent" />
               )}
-              {status}
+              {connected ? status : "Connecting…"}
             </p>
             <form
               onSubmit={(e) => {
@@ -599,9 +602,10 @@ export default function VoicePage() {
                 type="button"
                 onClick={handleBargeIn}
                 data-testid="barge-in-btn"
+                disabled={!connected}
                 aria-label="Stop Sutra (Ruko)"
                 title="Stop Sutra mid-sentence (Ruko)"
-                className={`inline-flex h-11 shrink-0 items-center gap-1.5 rounded border px-3 text-sm font-medium transition-colors ${
+                className={`inline-flex h-11 shrink-0 items-center gap-1.5 rounded border px-3 text-sm font-medium transition-colors disabled:opacity-50 ${
                   speaking || thinking
                     ? "border-warn-edge bg-warn-soft text-warn"
                     : "border-line text-fg-muted hover:bg-sunken hover:text-fg"

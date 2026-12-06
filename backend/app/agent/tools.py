@@ -159,8 +159,8 @@ class SutraToolkit:
             return {
                 "status": "unverified",
                 "message": (
-                    "Unverified combination in the Capability Graph — Sutra never guesses. "
-                    "Use find_code_owner and propose create_rfe_ticket."
+                    "No matching evidence was found. Compatibility is unknown. "
+                    "Tell the user you couldn't verify support."
                 ),
                 "capabilities": [],
                 "caveats": projected_cavs,

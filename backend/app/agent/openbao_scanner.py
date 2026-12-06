@@ -86,7 +86,7 @@ class OpenBaoScanner:
         )
 
     def build_capabilities(self) -> list[dict[str, Any]]:
-        """Build deterministic Capability Graph rows backed by real openbao/openbao provenance."""
+        """Build capability rows from OpenBao source and the synthetic Oracle demo fixture."""
         now = datetime.now(UTC).isoformat()
 
         pg_scram_prov = self.find_symbol_line(
@@ -141,12 +141,17 @@ class OpenBaoScanner:
             capability_key: str,
             auth_mode: str,
             supported_versions: set[str],
-            provenance: ProvenanceMatch,
+            provenance: ProvenanceMatch | None,
             constraints: dict[str, Any] | None = None,
             versions: tuple[str, ...] = ("v3.6", "v3.7", "v3.8", "v3.9"),
         ) -> None:
             for ver in versions:
                 is_sup = ver in supported_versions
+                release_citation = (
+                    f"{connector} {ver} release manifest (openbao)"
+                    if provenance is not None
+                    else f"{connector} {ver} demo fixture (upstream source unverified)"
+                )
                 records.append(
                     {
                         "id": f"{prefix}-{ver}",
@@ -158,8 +163,8 @@ class OpenBaoScanner:
                         "auth_mode": auth_mode,
                         "config_constraints_json": constraints or {"min_pam_version": "5.4"},
                         "status": "supported" if is_sup else "unsupported",
-                        "release_citation": f"{connector} {ver} release manifest (openbao)",
-                        "code_provenance_json": provenance.to_dict(),
+                        "release_citation": release_citation,
+                        "code_provenance_json": provenance.to_dict() if provenance else {},
                         "trust_score": 1.0,
                         "review_status": "approved",
                         "approved_by": "openbao-sync",
@@ -270,13 +275,8 @@ class OpenBaoScanner:
             provenance=influx_prov,
         )
 
-        # Oracle 19c external plugin entry (supports Slide 6 Drift alert example)
-        oracle_prov = ProvenanceMatch(
-            repo="openbao/openbao-plugins",
-            file="plugins/database/oracle/oracle.go",
-            line=88,
-            symbol="Oracle.ReconcilePDB",
-        )
+        # Synthetic Oracle version gate for the drift demo and FinBank upgrade rehearsal.
+        # The OpenBao checkout has no Oracle source to cite.
         add_matrix(
             prefix="oracle19c-pdb-reconcile",
             product="Oracle 19c",
@@ -285,7 +285,7 @@ class OpenBaoScanner:
             capability_key="reconcile_out_of_sync",
             auth_mode="pdb",
             supported_versions={"v3.9"},
-            provenance=oracle_prov,
+            provenance=None,
         )
 
         return records

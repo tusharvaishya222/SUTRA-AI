@@ -24,8 +24,14 @@
 .PARAMETER Url
   Base URL of the hosted app. If omitted, it is looked up with gcloud (never stored in the repo).
 
+.PARAMETER Project
+  GCP project for the URL lookup. Defaults to GOOGLE_CLOUD_PROJECT.
+
 .PARAMETER TypeInputs
   Dry run: the runner types every line itself and never waits for keys or the mic.
+
+.PARAMETER Rehearse
+  Use the mic demo's scene timings and phone prompter with typed input and recording off.
 
 .PARAMETER Windowed
   Use a 1366x860 window instead of full screen.
@@ -39,26 +45,44 @@
 .PARAMETER PrompterPort
   Port for the phone prompter page (default 8765).
 
+.PARAMETER AgentEngineProof
+  Path to a successful agent-engine-smoke.py report for the closing proof caption.
+
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File scripts/record-demo.ps1
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File scripts/record-demo.ps1 -TypeInputs -Windowed
+.EXAMPLE
+  powershell -ExecutionPolicy Bypass -File scripts/record-demo.ps1 -Rehearse -Windowed
 #>
 param(
   [string]$Url,
   [switch]$TypeInputs,
+  [switch]$Rehearse,
   [switch]$Windowed,
   [switch]$NoCaptions,
   [switch]$ManualRecord,
-  [int]$PrompterPort = 8765
+  [int]$PrompterPort = 8765,
+  [string]$Project = $env:GOOGLE_CLOUD_PROJECT,
+  [string]$AgentEngineProof
 )
 
 $ErrorActionPreference = "Stop"
 $repo = Split-Path -Parent $PSScriptRoot
+if ($Rehearse) { $TypeInputs = $true }
+if ($AgentEngineProof) {
+  $AgentEngineProof = (Resolve-Path -LiteralPath $AgentEngineProof).Path
+}
 
 if (-not $Url) {
-  $Url = (gcloud run services describe sutra-live --region us-central1 --project bwgemini-516403 --format "value(status.url)").Trim()
-  if (-not $Url) { throw "Could not find the sutra-live URL; pass -Url." }
+  if ([string]::IsNullOrWhiteSpace($Project)) {
+    throw "Pass -Url or set the GCP project with -Project or GOOGLE_CLOUD_PROJECT."
+  }
+  $Url = gcloud run services describe sutra-live --region us-central1 --project $Project --format "value(status.url)"
+  if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($Url)) {
+    throw "Could not find the sutra-live URL. Pass -Url."
+  }
+  $Url = $Url.Trim()
 }
 $Url = $Url.TrimEnd("/")
 
@@ -71,12 +95,14 @@ try {
 
 $env:DEMO_URL = $Url
 $env:DEMO_TYPE = if ($TypeInputs) { "1" } else { "0" }
+$env:DEMO_REHEARSE = if ($Rehearse) { "1" } else { "0" }
 $env:DEMO_WINDOWED = if ($Windowed) { "1" } else { "0" }
 $env:DEMO_CAPTIONS = if ($NoCaptions) { "0" } else { "1" }
 $env:DEMO_PROMPTER_PORT = "$PrompterPort"
 $env:DEMO_AUTO_RECORD = if ($ManualRecord) { "0" } else { "1" }
+$env:DEMO_AGENT_ENGINE_PROOF = $AgentEngineProof
 
-if (-not $TypeInputs) {
+if (-not $TypeInputs -or $Rehearse) {
   $prompterUrl = "http://localhost:$PrompterPort/"
   $adb = Get-Command adb -ErrorAction SilentlyContinue
   if (-not $adb) {
@@ -106,20 +132,25 @@ if (-not $TypeInputs) {
     }
   }
   Write-Host ""
-  Write-Host "Headphones on. Game Bar audio capture set to All (system + mic)."
   Write-Host "The prompter opens on your phone ($prompterUrl). Just watch it."
-  if ($ManualRecord) {
-    Write-Host "Press Win+Alt+R when the phone countdown ends, and again when it says Done."
+  if ($Rehearse) {
+    Write-Host "Rehearsal: say each line when the phone turns red. The runner will type it after the speaking cue."
   } else {
-    Write-Host "Recording starts by itself after a 5-second countdown and stops at the end."
+    Write-Host "Headphones on. Game Bar audio capture set to All (system + mic)."
+    if ($ManualRecord) {
+      Write-Host "Press Win+Alt+R when the phone countdown ends, and again when it says Done."
+    } else {
+      Write-Host "Recording starts by itself after a 5-second countdown and stops at the end."
+    }
+    Write-Host "Say each line when the phone turns red. If the mic misses it, the runner types it."
   }
-  Write-Host "Say each line when the phone turns red. If the mic misses it, the runner types it."
   Write-Host ""
 }
 
 Push-Location (Join-Path $repo "frontend")
 try {
-  npx playwright test -c playwright.demo.config.ts
+  $env:NODE_PATH = (Join-Path (Get-Location).Path "node_modules")
+  pnpm exec playwright test -c playwright.demo.config.ts
   exit $LASTEXITCODE
 } finally {
   if ($watchdog) { Stop-Job $watchdog -ErrorAction SilentlyContinue; Remove-Job $watchdog -Force -ErrorAction SilentlyContinue }

@@ -11,10 +11,23 @@ $RepoRoot = [System.IO.Path]::GetFullPath("$PSScriptRoot\..")
 $BackendDir = Join-Path $RepoRoot "backend"
 $MockDir = Join-Path $RepoRoot "mock-services"
 $FrontendDir = Join-Path $RepoRoot "frontend"
+$BackendPython = Join-Path $BackendDir ".venv\Scripts\python.exe"
+$MockPython = Join-Path $MockDir ".venv\Scripts\python.exe"
+
+foreach ($Python in @($BackendPython, $MockPython)) {
+    if (-not (Test-Path -LiteralPath $Python)) {
+        throw "Missing $Python. Run scripts\setup-local.ps1 first."
+    }
+}
 
 Write-Host "1. Seeding SQLite database for E2E..."
-uv run --directory $BackendDir python -m app.seed
-if ($LASTEXITCODE -ne 0) { throw "Seed failed" }
+Push-Location $BackendDir
+try {
+    & $BackendPython -m app.seed
+    if ($LASTEXITCODE -ne 0) { throw "Seed failed" }
+} finally {
+    Pop-Location
+}
 
 if (-not $SkipBuild -and -not $DevServer) {
     Write-Host "2. Building Next.js frontend..."
@@ -52,10 +65,10 @@ try {
     $env:E2E_MOCK_URL = "http://127.0.0.1:$MockPort"
 
     Write-Host "3. Starting mock-services (127.0.0.1:$MockPort)..."
-    $MockProc = Start-Process -FilePath "uv" -ArgumentList "run --directory `"$MockDir`" uvicorn app.main:app --host 127.0.0.1 --port $MockPort" -PassThru -WindowStyle Hidden
+    $MockProc = Start-Process -FilePath $MockPython -ArgumentList "-m uvicorn app.main:app --host 127.0.0.1 --port $MockPort" -WorkingDirectory $MockDir -PassThru -WindowStyle Hidden
 
     Write-Host "4. Starting backend (127.0.0.1:$BackendPort)..."
-    $BackendProc = Start-Process -FilePath "uv" -ArgumentList "run --directory `"$BackendDir`" uvicorn app.main:app --host 127.0.0.1 --port $BackendPort" -PassThru -WindowStyle Hidden
+    $BackendProc = Start-Process -FilePath $BackendPython -ArgumentList "-m uvicorn app.main:app --host 127.0.0.1 --port $BackendPort" -WorkingDirectory $BackendDir -PassThru -WindowStyle Hidden
 
     Write-Host "5. Starting frontend (127.0.0.1:$FrontendPort)..."
     if ($DevServer) {

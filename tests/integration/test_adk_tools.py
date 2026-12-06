@@ -97,6 +97,8 @@ async def test_adk_agent_and_all_8_tools_end_to_end(tmp_path: Path) -> None:
         # Unknown combo -> unverified (never guesses)
         unverified = await support_kit.capability_lookup("CockroachDB 24", "rotate_password", "fips")
         assert unverified["status"] == "unverified"
+        assert "Compatibility is unknown." in unverified["message"]
+        assert "couldn't verify support" in unverified["message"]
 
         # 3. tenant_pack_check -> FinBank on v3.8
         tenant = await support_kit.tenant_pack_check("finbank", "pg-connector")

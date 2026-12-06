@@ -74,7 +74,9 @@ def _merge_entities(parsed: dict[str, Any], baseline: dict[str, Any]) -> dict[st
     return out
 
 
-def _strip_json_fences(raw: str) -> str:
+def _strip_json_fences(raw: str | None) -> str:
+    if raw is None:
+        raise ValueError("Gemini returned no text")
     cleaned = raw.strip()
     if cleaned.startswith("```"):
         lines = cleaned.splitlines()
@@ -104,6 +106,11 @@ class GeminiVertexProvider:
                 self._client = genai.Client()
         return self._client
 
+    def _generate_content(self, *, model: str, contents: str, config: dict[str, Any]) -> Any:
+        return self._get_client().models.generate_content(
+            model=model, contents=contents, config=config
+        )
+
     def _estimate_cost(self, response: Any, base_inr: float = 1.8) -> float:
         usage = getattr(response, "usage_metadata", None)
         if usage is None:
@@ -121,7 +128,6 @@ class GeminiVertexProvider:
         code_path: str,
         doc_path: str,
     ) -> DriftClassification:
-        client = self._get_client()
         prompt = (
             "Analyze this PR diff against the documentation excerpt and return strict JSON with keys: "
             "drift_detected (bool), severity ('high'|'medium'|'low'), doc_claim (str), "
@@ -131,7 +137,7 @@ class GeminiVertexProvider:
         )
         try:
             response = await asyncio.to_thread(
-                client.models.generate_content,
+                self._generate_content,
                 model=self.settings.gemini_fast_model,
                 contents=prompt,
                 config={
@@ -141,6 +147,20 @@ class GeminiVertexProvider:
                 },
             )
             parsed = json.loads(_strip_json_fences(response.text))
+            if not isinstance(parsed, dict) or not isinstance(parsed.get("drift_detected"), bool):
+                raise TypeError("Invalid drift classification")
+            severity = str(parsed.get("severity", "")).strip().lower()
+            if severity not in ("high", "medium", "low"):
+                severity = "medium"
+            return DriftClassification(
+                drift_detected=parsed["drift_detected"],
+                severity=severity,
+                doc_claim=str(parsed.get("doc_claim", doc_excerpt)),
+                code_truth=str(parsed.get("code_truth", "")),
+                reason=str(parsed.get("reason", "")),
+                estimated_cost_inr=self._estimate_cost(response),
+                model_id=self.settings.gemini_fast_model,
+            )
         except Exception as exc:  # noqa: BLE001 - keep webhook path resilient to API/JSON faults
             logger.warning("classify_pr_drift Vertex fallback for %s: %s", code_path, exc)
             return DriftClassification(
@@ -148,19 +168,10 @@ class GeminiVertexProvider:
                 severity="low",
                 doc_claim=doc_excerpt,
                 code_truth="",
-                reason=f"Drift classifier fallback: {exc}",
+                reason="Drift classifier failed. No drift alert was created.",
                 estimated_cost_inr=0.0,
                 model_id=self.settings.gemini_fast_model,
             )
-        return DriftClassification(
-            drift_detected=bool(parsed.get("drift_detected", False)),
-            severity=str(parsed.get("severity", "medium")),
-            doc_claim=str(parsed.get("doc_claim", doc_excerpt)),
-            code_truth=str(parsed.get("code_truth", "")),
-            reason=str(parsed.get("reason", "")),
-            estimated_cost_inr=self._estimate_cost(response),
-            model_id=self.settings.gemini_fast_model,
-        )
 
     async def extract_entities(self, text: str) -> dict[str, Any]:
         """Schema-constrained Gemini extraction, normalised against the capability catalog.
@@ -181,7 +192,7 @@ class GeminiVertexProvider:
         )
         try:
             response = await asyncio.to_thread(
-                self._get_client().models.generate_content,
+                self._generate_content,
                 model=self.settings.gemini_fast_model,
                 contents=prompt,
                 config={
@@ -191,15 +202,14 @@ class GeminiVertexProvider:
                 },
             )
             parsed = json.loads(_strip_json_fences(response.text))
+            return _merge_entities(parsed, baseline)
         except Exception:  # noqa: BLE001 - any model/network/parse failure falls back
             return baseline
-        return _merge_entities(parsed, baseline)
 
     async def extract_repo_capabilities(
         self, file_path: str, source_code: str
     ) -> list[dict[str, Any]]:
         """Long-context code-to-capability extraction via Gemini on Vertex AI."""
-        client = self._get_client()
         prompt = (
             "Extract a JSON array of capability matrix records "
             "(product, capability_key, auth_mode, min_version, line) from this Go/YAML file.\n"
@@ -207,7 +217,7 @@ class GeminiVertexProvider:
         )
         try:
             response = await asyncio.to_thread(
-                client.models.generate_content,
+                self._generate_content,
                 model=self.settings.gemini_code_model,
                 contents=prompt,
                 config={
@@ -222,11 +232,11 @@ class GeminiVertexProvider:
         return list(data) if isinstance(data, list) else []
 
     async def embed_text(self, text: str) -> list[float]:
-        client = self._get_client()
         response = await asyncio.to_thread(
-            client.models.embed_content,
-            model=self.settings.gemini_embedding_model,
-            contents=text,
+            lambda: self._get_client().models.embed_content(
+                model=self.settings.gemini_embedding_model,
+                contents=text,
+            )
         )
         embeddings = getattr(response, "embeddings", None) or []
         if embeddings:
