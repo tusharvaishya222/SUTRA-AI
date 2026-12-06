@@ -11,50 +11,60 @@ from typing import Any
 
 _TEMPLATES: dict[str, dict[str, str]] = {
     "confirm_failed": {
-        "hi-Latn": "Confirmation failed ({code}). Please ask again.",
-        "hi": "पुष्टि नहीं हो पाई ({code})। कृपया दोबारा पूछें।",
+        "hi-Latn": "Yeh confirm nahi ho paya. Ek baar phir boliye.",
+        "hi": "यह confirm नहीं हो पाया। एक बार फिर बोलिए।",
     },
     "done_brief": {
-        "hi-Latn": "Done! Verified compatibility brief ({brief_id}) email kar diya aur staging update ho gaya.",
-        "hi": "हो गया! वेरिफाइड compatibility brief ({brief_id}) ईमेल कर दिया और staging अपडेट हो गया।",
+        "hi-Latn": "Ho gaya. Staging par {target} lag gaya aur brief {brief_id} email kar diya.",
+        "hi": "हो गया। Staging पर {target} लग गया और brief {brief_id} ईमेल कर दिया।",
     },
     "done_generic": {
-        "hi-Latn": "Done! Requested action execute ho gaya.",
-        "hi": "हो गया! आपका अनुरोधित एक्शन पूरा हो गया।",
+        "hi-Latn": "Ho gaya.",
+        "hi": "हो गया।",
+    },
+    "brief_on_hold": {
+        "hi-Latn": "Brief abhi edit ho raha hai. Pehle Save kijiye, phir Haan boliye.",
+        "hi": "ब्रीफ अभी एडिट हो रहा है। पहले Save कीजिए, फिर हाँ बोलिए।",
     },
     "cancelled": {
-        "hi-Latn": "Theek hai, action cancel kar diya gaya hai. Koi update stage ya email nahi kiya.",
-        "hi": "ठीक है, एक्शन रद्द कर दिया। कुछ भी stage या ईमेल नहीं किया गया।",
+        "hi-Latn": "Theek hai, cancel kar diya. Kuch stage ya email nahi hua.",
+        "hi": "ठीक है, cancel कर दिया। कुछ stage या ईमेल नहीं हुआ।",
     },
     "reprompt": {
-        "hi-Latn": "Please clearly 'Haan' ya 'Nahi' bolein confirm karne ke liye.",
-        "hi": "पुष्टि के लिए कृपया साफ़ 'हाँ' या 'नहीं' बोलें।",
+        "hi-Latn": "Samjha nahi. Haan ya nahi?",
+        "hi": "समझा नहीं। हाँ या नहीं?",
     },
     "field_note_saved": {
-        "hi-Latn": "Field note review queue mein save ho gaya ({review_id}). Security lead sign-off ke baad live KB update hoga.",
-        "hi": "फ़ील्ड नोट review queue में सेव हो गया ({review_id})। Security lead की मंज़ूरी के बाद live KB अपडेट होगा।",
+        "hi-Latn": "Note save ho gaya. Security lead approve karenge, tab se main ise use karunga.",
+        "hi": "नोट सेव हो गया। Security lead approve करेंगे, तब से मैं इसे use करूँगा।",
     },
     "ambiguous_product": {
-        "hi-Latn": "Aapne {products} bola — main guess nahi karunga. Kis product ke liye check karun?",
-        "hi": "आपने {products} कहा — मैं अंदाज़ा नहीं लगाऊँगा। किस product के लिए जाँच करूँ?",
+        "hi-Latn": "Aapne {products} dono bola. Kaunsa check karun?",
+        "hi": "आपने {products} दोनों कहा। कौन सा check करूँ?",
     },
     "unverified": {
-        "hi-Latn": "Yeh combination abhi verified nahi hai — main guess nahi karunga. Owner {owner} ko RFE route karun?",
-        "hi": "यह combination अभी verified नहीं है — मैं अंदाज़ा नहीं लगाऊँगा। क्या owner {owner} को RFE भेजूँ?",
+        "hi-Latn": (
+            "{product} par {auth} ke liye na code mein kuch hai, na release notes mein, "
+            "isliye confirm nahi kar sakta. {owner} ko RFE file karun?"
+        ),
+        "hi": (
+            "{product} पर {auth} के लिए न code में कुछ है, न release notes में, "
+            "इसलिए confirm नहीं कर सकता। {owner} को RFE file करूँ?"
+        ),
     },
     "needs_upgrade": {
         "hi-Latn": (
-            "Pack {min_ver} se supported hai, par {tenant} {installed} pe hai — abhi rotation fail hoga. "
-            "{tenant}-Staging par {connector} {target} stage karke brief email karun?"
+            "Yeh {min_ver} se chalta hai, aur {tenant} abhi {installed} par hai, toh rotation fail hoga. "
+            "{tenant}-Staging par {target} stage karke brief bhej dun?"
         ),
         "hi": (
-            "Pack {min_ver} से supported है, पर {tenant} अभी {installed} पर है — अभी rotation फ़ेल होगा। "
-            "क्या {tenant}-Staging पर {connector} {target} stage करके brief ईमेल करूँ?"
+            "यह {min_ver} से चलता है, और {tenant} अभी {installed} पर है, तो rotation फ़ेल होगा। "
+            "{tenant}-Staging पर {target} stage करके brief भेज दूँ?"
         ),
     },
     "supported": {
-        "hi-Latn": "Haan, {product} {auth} {tenant} ke {version} par supported hai. Proof: {proof}.",
-        "hi": "हाँ, {product} {auth} {tenant} के {version} पर supported है। प्रमाण: {proof}।",
+        "hi-Latn": "Haan, {tenant} ke {version} par {product} {auth} chalega. Source: {proof}.",
+        "hi": "हाँ, {tenant} के {version} पर {product} {auth} चलेगा। स्रोत: {proof}।",
     },
 }
 

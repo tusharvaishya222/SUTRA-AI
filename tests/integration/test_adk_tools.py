@@ -146,6 +146,8 @@ async def test_adk_agent_and_all_8_tools_end_to_end(tmp_path: Path) -> None:
                 "product": "PostgreSQL 16",
                 "connector": "pg-connector",
                 "summary_points": ["PG 16 scram-sha-256 requires pg-connector v3.9 (see scram.go:42)"],
+                # Sources are part of what the user approves, so they are proposed up front.
+                "citations_for_brief": ["pg-connector v3.9 release manifest", "Jira PAM-4821"],
             },
             readback_text="Verified compatibility brief FinBank ko bhejun?",
         )

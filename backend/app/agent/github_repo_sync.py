@@ -146,12 +146,15 @@ class GitHubRepoSyncService:
 
     async def _run_git(self, args: list[str], *, timeout_sec: float = 20.0) -> tuple[int, str]:
         assert_read_only_git(args)
-        proc = await asyncio.create_subprocess_exec(
-            "git",
-            *args,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-        )
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                "git",
+                *args,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+        except FileNotFoundError:
+            return 127, "git is not installed on this server"
         try:
             stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=timeout_sec)
         except TimeoutError:

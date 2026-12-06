@@ -22,7 +22,12 @@ from google.genai import types
 
 from app.core.audio import compute_rms_dbfs
 from app.core.auth import UserContext
-from app.core.confirmation import ConfirmationError, classify_confirmation_utterance
+from app.core.confirmation import (
+    ConfirmationError,
+    brief_preview,
+    classify_confirmation_utterance,
+    is_new_request,
+)
 from app.core.dlp import enforce_dlp
 from app.core.telemetry import estimate_turn_cost_inr
 
@@ -44,7 +49,26 @@ SPEECH_DBFS = -40.0
 # hearing agent audio flush playback at once (debounces clicks and breaths).
 BARGE_IN_VOICED_FRAMES = 3
 DOWNLINK_BYTES_PER_SEC = 24000 * 2
-CONFIRMATION_WAIT_SEC = 2.5
+# Gemini often calls execute before the transcript of the user's "Haan" arrives; wait for it.
+CONFIRMATION_WAIT_SEC = 6.0
+# Speech Gemini produces while one of its own tool calls is still running is filler spoken
+# before it has the result ("Still waiting on that result."). It is held back, but only for
+# this long per call, so a lost tool response can never mute the session.
+TOOL_SPEECH_HOLD_SEC = 8.0
+# Gemini sometimes goes quiet after its tool results arrive. After this long with no speech
+# it gets one note asking it to answer.
+STALL_NUDGE_SEC = 3.0
+# Gemini sometimes says "Code owner ko RFE file karun?" without calling propose_action, so the
+# user gets no card to approve. If it hasn't filed it this long after saying it, it is told to.
+RFE_NUDGE_SEC = 2.0
+RFE_NUDGE_NOTE = (
+    "You offered an RFE but did not file it, so the user sees no card. Call propose_action "
+    "with action_type create_rfe_ticket now. Do not repeat what you already said."
+)
+STALL_NUDGE_NOTE = (
+    "You have all the tool results. Answer the user's last question now in one or two short "
+    "sentences. Do not call a tool again with the same arguments."
+)
 
 
 class LiveVoiceBridge:
@@ -82,7 +106,19 @@ class LiveVoiceBridge:
         self._answered = False
         self._spoke_in_turn = False
         self._called_tool_in_turn = False
-        self._tools_in_flight: set[str] = set()
+        self._tools_in_flight: dict[str, float] = {}  # call id -> when it was made
+        self._held_logged = False
+        # Stall nudge state: when the last tool result arrived, whether the model has spoken
+        # since, and whether this user turn already got its one nudge.
+        self._last_tool_result_at: float | None = None
+        self._spoke_since_tool_result = False
+        self._nudged = False
+        # RFE nudge state, per user turn: a capability came back unverified, the model has (not)
+        # filed a proposal, and when it finished speaking without filing one.
+        self._unverified_in_turn = False
+        self._proposed_in_turn = False
+        self._rfe_offer_at: float | None = None
+        self._rfe_nudged = False
         self._muted_logged = False
         # Barge-in state. Gemini streams audio faster than real time, so the browser may still
         # be playing an answer Gemini has finished generating (it then sends no "interrupted").
@@ -115,6 +151,7 @@ class LiveVoiceBridge:
             if remaining <= 0 or idle_left <= 0:
                 break
             await asyncio.sleep(min(remaining, idle_left, 1.0))
+            await self._maybe_nudge()
         if self._task is not None and not self._task.done():
             reason = "session_time_limit" if remaining <= 0 else "idle_timeout"
             self.failed = TimeoutError(reason)
@@ -158,7 +195,7 @@ class LiveVoiceBridge:
     # ---------- uplink ----------
 
     async def push_audio(self, pcm16k: bytes) -> None:
-        # TTFA is measured from the user's last voiced chunk (≈ end of speech) to the
+        # TTFA is measured from the user's last voiced chunk (â‰ˆ end of speech) to the
         # first agent audio chunk, the latency a caller actually perceives.
         now = time.perf_counter()
         if compute_rms_dbfs(pcm16k) > SPEECH_DBFS:
@@ -239,6 +276,7 @@ class LiveVoiceBridge:
     async def push_text(self, text: str, confidence: float = 0.95) -> None:
         """Typed turn (demo fallback / accessibility). Treated like a finished transcript."""
         self._new_user_input()
+        self._new_user_turn()
         await self._send({"type": "transcript.final", "speaker": "user", "text": text})
         await self._apply_user_decision(text, confidence)
         self._start_turn_clock()
@@ -246,6 +284,7 @@ class LiveVoiceBridge:
 
     async def ui_decision(self, action_id: str, decision: str) -> None:
         self._new_user_input()
+        self._new_user_turn()
         gate = self.container.confirmation_gate
         try:
             res = await gate.handle_ui_confirmation(
@@ -277,7 +316,63 @@ class LiveVoiceBridge:
             )
             note = f"The user cancelled action {action_id} on screen. Do not execute it; acknowledge briefly."
         self._start_turn_clock()
-        self.queue.send_content(types.Content(role="user", parts=[types.Part(text=note)]))
+        self._send_note(note)
+
+    async def begin_brief_edit(self, action_id: str) -> dict[str, Any]:
+        """Hold the pending client brief while the engineer edits it (raises ConfirmationError)."""
+        held = await self.container.confirmation_gate.begin_brief_edit(
+            action_id=action_id, session_id=self.session_id, user_ctx=self.user_ctx
+        )
+        if self.pending_action_id == action_id:
+            self.pending_action_id = None
+        self._mark_decided(action_id)
+        logger.info("client brief %s held for editing", action_id)
+        note = (
+            f"The user is editing the client brief on screen; action {action_id} is on hold. "
+            "Do not propose or execute anything until they save it. If they say yes before "
+            'that, ask them to save the edit first. Reply now with only: "Theek hai, edit kar '
+            'lijiye."'
+        )
+        self._start_turn_clock()
+        self._send_note(note)
+        return {
+            "action_id": action_id,
+            "preview": brief_preview("send_compat_brief", held["payload"]),
+        }
+
+    async def finish_brief_edit(self, action_id: str, summary_points: list[str] | None) -> None:
+        """Re-propose the edited brief and tell the model the new action_id to confirm."""
+        record = await self.container.confirmation_gate.finish_brief_edit(
+            action_id=action_id,
+            session_id=self.session_id,
+            user_ctx=self.user_ctx,
+            summary_points=summary_points,
+        )
+        new_id = record["action_id"]
+        self.pending_action_id = new_id
+        self._decided[new_id] = asyncio.Event()
+        await self._send(
+            {
+                "type": "action.proposal",
+                "action_id": new_id,
+                "action_type": record["action_type"],
+                "readback_text": record["readback_text"],
+                "expires_at": record["expires_at"],
+                "preview": brief_preview("send_compat_brief", record["payload_json"]),
+                "edited": record["edited"],
+                "redacted": record["redacted"],
+            }
+        )
+        change = "edited the client brief" if record["edited"] else "reviewed the client brief"
+        note = (
+            f"The user {change} on screen. Action {action_id} is void. The brief now waits "
+            f"as action_id {new_id}. In one short sentence ask whether to send it "
+            f'("Brief bhej dun?") and wait. Only after a clear yes call '
+            f"execute_confirmed_action with action_id {new_id}."
+        )
+        self._new_user_input()
+        self._start_turn_clock()
+        self._send_note(note)
 
     # ---------- tool hooks (passed into SutraToolkit) ----------
 
@@ -338,9 +433,13 @@ class LiveVoiceBridge:
         if muted and not self._muted_logged:
             self._muted_logged = True
             logger.info("live model spoke again after answering; muted until next user input")
+        holding = self._tool_pending()
 
         ot = getattr(event, "output_transcription", None)
-        if ot is not None and ot.text and not muted and not self._drop_rest_of_turn:
+        if ot is not None and ot.text and holding:
+            self._log_held()
+        elif ot is not None and ot.text and not muted and not self._drop_rest_of_turn:
+            self._spoke_since_tool_result = True
             if self._user_partial:
                 await self._flush_user("".join(self._user_partial))
             if partial:
@@ -355,11 +454,17 @@ class LiveVoiceBridge:
             if fc is not None:
                 logger.info("live tool call %s %s", fc.name, dict(fc.args or {}))
                 self._called_tool_in_turn = True
-                self._tools_in_flight.add(fc.id or fc.name or "")
+                if fc.name == "propose_action":
+                    self._proposed_in_turn = True
+                self._tools_in_flight[fc.id or fc.name or ""] = time.monotonic()
             fr = getattr(part, "function_response", None)
             if fr is not None:
-                self._tools_in_flight.discard(fr.id or fr.name or "")
+                self._tools_in_flight.pop(fr.id or fr.name or "", None)
+                self._last_tool_result_at = time.monotonic()
+                self._spoke_since_tool_result = False
                 resp = fr.response or {}
+                if fr.name == "capability_lookup" and resp.get("status") == "unverified":
+                    self._unverified_in_turn = True
                 logger.info(
                     "live tool result %s status=%s ok=%s error=%s",
                     fr.name,
@@ -370,9 +475,12 @@ class LiveVoiceBridge:
             blob = getattr(part, "inline_data", None)
             if blob is not None and blob.data and (blob.mime_type or "").startswith("audio/"):
                 self._model_speaking = True
-                if muted or self._drop_rest_of_turn:
+                if holding:
+                    self._log_held()
+                if muted or self._drop_rest_of_turn or holding:
                     continue
                 self._spoke_in_turn = True
+                self._spoke_since_tool_result = True
                 self._playback_until = (
                     max(time.perf_counter(), self._playback_until)
                     + len(blob.data) / DOWNLINK_BYTES_PER_SEC
@@ -415,12 +523,78 @@ class LiveVoiceBridge:
             self._agent_partial.clear()
             self._model_speaking = False
             self._drop_rest_of_turn = False
-            if self._spoke_in_turn and not self._called_tool_in_turn and not self._tools_in_flight:
+            if self._spoke_in_turn and not self._called_tool_in_turn and not self._tool_pending():
                 self._answered = True
+            if (
+                self._spoke_in_turn
+                and self._unverified_in_turn
+                and not self._proposed_in_turn
+                and self._rfe_offer_at is None
+            ):
+                self._rfe_offer_at = time.monotonic()
             self._spoke_in_turn = False
             self._called_tool_in_turn = False
+            self._held_logged = False
 
     # ---------- helpers ----------
+
+    def _tool_pending(self) -> bool:
+        """A tool call made in the last TOOL_SPEECH_HOLD_SEC has not returned yet."""
+        now = time.monotonic()
+        for cid, started in list(self._tools_in_flight.items()):
+            if now - started >= TOOL_SPEECH_HOLD_SEC:
+                del self._tools_in_flight[cid]
+        return bool(self._tools_in_flight)
+
+    def _log_held(self) -> None:
+        if not self._held_logged:
+            self._held_logged = True
+            logger.info("live model spoke before its tool result arrived; held back")
+
+    def _new_user_turn(self) -> None:
+        self._last_tool_result_at = None
+        self._nudged = False
+        self._unverified_in_turn = False
+        self._proposed_in_turn = False
+        self._rfe_offer_at = None
+        self._rfe_nudged = False
+
+    async def _maybe_nudge(self) -> None:
+        """Ask Gemini, once per user turn, to answer when it has gone quiet after its tool
+        results (seen on the live AcmeBank step: results back, then nothing), and to file
+        an RFE it offered out loud without filing (seen on the CockroachDB step)."""
+        offer = self._rfe_offer_at
+        if (
+            offer is not None
+            and not self._rfe_nudged
+            and not self._proposed_in_turn
+            and self.pending_action_id is None
+            and time.monotonic() - offer >= RFE_NUDGE_SEC
+        ):
+            self._rfe_nudged = True
+            logger.info("live model offered an RFE without filing it; asking it to file it")
+            self._send_note(RFE_NUDGE_NOTE)
+        at = self._last_tool_result_at
+        if (
+            at is None
+            or self._nudged
+            or self._spoke_since_tool_result
+            or self._answered
+            or self._tool_pending()
+            or time.monotonic() - at < STALL_NUDGE_SEC
+        ):
+            return
+        self._nudged = True
+        logger.info(
+            "live model silent %.1fs after tool results; nudging it to answer", STALL_NUDGE_SEC
+        )
+        self._send_note(STALL_NUDGE_NOTE)
+
+    def _send_note(self, note: str) -> None:
+        """Tell the model what happened on screen. Notes are in English, so remind it that
+        its spoken reply stays in Hinglish (otherwise it tends to switch language and accent)."""
+        note += " Reply to the user in Hinglish, in the same Indian accent as before."
+        self.queue.send_content(types.Content(role="user", parts=[types.Part(text=note)]))
 
     def _new_user_input(self) -> None:
         self._last_activity = time.monotonic()
@@ -432,6 +606,7 @@ class LiveVoiceBridge:
         text = text.strip()
         if not text:
             return
+        self._new_user_turn()
         await self._send({"type": "transcript.final", "speaker": "user", "text": text})
         await self._apply_user_decision(text, confidence=0.95)
 
@@ -450,14 +625,13 @@ class LiveVoiceBridge:
     async def _apply_user_decision(self, transcript: str, confidence: float) -> None:
         action_id = self.pending_action_id
         if action_id is None:
+            await self._maybe_cancel_held_brief(transcript, confidence)
             return
         intent = classify_confirmation_utterance(transcript, confidence=confidence)
         gate = self.container.confirmation_gate
-        if intent == "AMBIGUOUS" and len(transcript.split()) > 8:
-            # A new substantive request voids the pending proposal (same as barge-in).
-            await gate.supersede_on_barge_in(session_id=self.session_id, user_ctx=self.user_ctx)
-            self.pending_action_id = None
-            self._mark_decided(action_id)
+        if intent == "AMBIGUOUS" and is_new_request(transcript):
+            # A new question voids the pending proposal (same as barge-in) and closes its card.
+            await self._void_pending("new_question")
             return
         try:
             res = await gate.handle_spoken_confirmation(
@@ -488,6 +662,21 @@ class LiveVoiceBridge:
             self._decided[action_id] = asyncio.Event()
             return
         self._mark_decided(action_id)
+
+    async def _maybe_cancel_held_brief(self, transcript: str, confidence: float) -> None:
+        """A clear "no" while a brief is on hold for editing drops it without sending."""
+        gate = self.container.confirmation_gate
+        held_id = gate.held_brief_id(self.session_id)
+        if held_id is None:
+            return
+        if classify_confirmation_utterance(transcript, confidence=confidence) != "CANCEL":
+            return
+        if await gate.discard_brief_edit(
+            action_id=held_id, session_id=self.session_id, user_ctx=self.user_ctx
+        ):
+            await self._send(
+                {"type": "action.result", "ok": False, "status": "cancelled", "action_id": held_id}
+            )
 
     def _mark_decided(self, action_id: str) -> None:
         ev = self._decided.get(action_id)

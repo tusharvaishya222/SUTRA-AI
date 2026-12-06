@@ -50,13 +50,13 @@ function BriefViewer() {
           className="space-y-5 border border-line bg-surface p-5 sm:p-8"
         >
           <header className="space-y-1 border-b border-line pb-4">
-            <p className="text-xs text-fg-muted">Client compatibility brief · as emailed</p>
+            <p className="text-xs text-fg-muted">Client brief, as emailed</p>
             <h1 className="text-xl font-semibold sm:text-2xl">
               {brief.product} · <span className="font-mono text-lg">{brief.connector}</span>
             </h1>
             <p className="inline-flex items-center gap-1.5 text-xs text-ok">
               <CheckCircle2 className="h-3.5 w-3.5" aria-hidden />
-              Checked for leaks: contains no source code or internal file paths
+              No source code or internal file paths
             </p>
           </header>
 

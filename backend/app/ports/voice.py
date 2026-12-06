@@ -48,3 +48,16 @@ class VoiceSessionProvider(Protocol):
         action_id: str,
         decision: str,
     ) -> dict[str, Any]: ...
+
+    async def begin_brief_edit(
+        self, *, session_id: str, user_ctx: UserContext, action_id: str
+    ) -> dict[str, Any]: ...
+
+    async def finish_brief_edit(
+        self,
+        *,
+        session_id: str,
+        user_ctx: UserContext,
+        action_id: str,
+        summary_points: list[str] | None,
+    ) -> dict[str, Any]: ...

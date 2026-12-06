@@ -20,9 +20,9 @@ export const ROLE_HINTS: Record<Role, string> = {
   support_engineer: "Answers cite release notes. Source code stays hidden.",
   field_se: "Answers cite release notes. Source code stays hidden.",
   partner_tech: "Answers cite release notes. Source code stays hidden.",
-  l2_support: "Also sees a summary of docs that disagree with the code.",
-  core_dev: "Also sees source file and line, and can fix drifted docs.",
-  security_lead: "Full view. Approves field notes into the knowledge base.",
+  l2_support: "Also sees where the docs disagree with the code.",
+  core_dev: "Also sees the source file and line, and can fix the docs.",
+  security_lead: "Sees everything. Approves field notes.",
 };
 
 export interface CodeProvenance {
@@ -103,11 +103,24 @@ export interface BriefDocument {
   audit_ref?: string;
 }
 
+/** What a client brief proposal will email, shown on the card before anyone says yes. */
+export interface BriefPreview {
+  recipient_email: string;
+  product: string;
+  connector: string;
+  stage_target_version?: string | null;
+  summary_points: string[];
+  citations: string[];
+}
+
 export interface ActionProposalEvent {
   action_id: string;
   action_type: "stage_pack" | "send_compat_brief" | "create_rfe_ticket";
   readback_text: string;
   expires_at: string;
+  preview?: BriefPreview | null;
+  edited?: boolean;
+  redacted?: boolean;
 }
 
 export interface VoiceTurnMessage {
@@ -129,6 +142,8 @@ export interface RepoSyncStatus {
   synced_files_count: number;
   webhook_endpoint: string;
   local_path?: string;
+  /** Shared hosted demo: syncing is limited to openbao/openbao. */
+  pinned?: boolean;
 }
 
 /** A hand-labelled merged openbao/openbao PR (fixtures/drift), without its diff. */

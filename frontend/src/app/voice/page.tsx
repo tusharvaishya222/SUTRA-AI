@@ -34,9 +34,19 @@ export default function VoicePage() {
   const [messages, setMessages] = useState<VoiceTurnMessage[]>([]);
   const [activeProposal, setActiveProposal] =
     useState<ActionProposalEvent | null>(null);
+  const [briefEditing, setBriefEditing] = useState<boolean>(false);
+  const [briefError, setBriefError] = useState<string | null>(null);
+  const proposalIdRef = useRef<string | null>(null);
+  const pendingProofRef = useRef<{ citations: string[]; provenance_dev: string[] } | null>(null);
+  const lastSpeakerRef = useRef<string | null>(null);
   const [ttfaMs, setTtfaMs] = useState<number | null>(null);
   const [bargeInMs, setBargeInMs] = useState<number | null>(null);
   const [voiceMode, setVoiceMode] = useState<string>("text_engine");
+  // Read inside the socket callback, which is created once per connection.
+  const voiceModeRef = useRef<string>("text_engine");
+  useEffect(() => {
+    voiceModeRef.current = voiceMode;
+  }, [voiceMode]);
   const [thinking, setThinking] = useState<boolean>(false);
   const [doneSteps, setDoneSteps] = useState<Set<string>>(() => new Set());
   const [debug, setDebug] = useState<boolean>(false);
@@ -125,31 +135,39 @@ export default function VoicePage() {
       }
       if (event.type === "session.degraded") {
         setVoiceMode("text_engine");
-        pushSystem("Live voice is unavailable right now, so Sutra is answering in text only.");
+        pushSystem("Live voice isn't available right now. Sutra will answer in text.");
         return;
       }
       if (event.type === "transcript.final") {
         if (event.speaker !== "user") stopThinking();
+        // Sources that arrived before this answer (Gemini Live sends them while its tools
+        // run, before it speaks) belong to this answer, not to an older bubble.
+        const proof = event.speaker === "agent" ? pendingProofRef.current : null;
+        pendingProofRef.current = null;
+        lastSpeakerRef.current = event.speaker;
         setMessages((prev) => [
           ...prev,
           {
             id: `${event.turn_id}-${event.speaker}-${prev.length}`,
             speaker: event.speaker,
             text: event.text,
+            ...(proof ?? {}),
           },
         ]);
         return;
       }
       if (event.type === "proof.citation") {
+        const proof = { citations: event.citations, provenance_dev: event.provenance_dev };
+        if (lastSpeakerRef.current !== "agent") {
+          // The answer to this question hasn't arrived yet: attach the sources to it.
+          pendingProofRef.current = proof;
+          return;
+        }
         setMessages((prev) => {
           const next = [...prev];
           for (let i = next.length - 1; i >= 0; i -= 1) {
             if (next[i].speaker === "agent") {
-              next[i] = {
-                ...next[i],
-                citations: event.citations,
-                provenance_dev: event.provenance_dev,
-              };
+              next[i] = { ...next[i], ...proof };
               break;
             }
           }
@@ -158,23 +176,56 @@ export default function VoicePage() {
         return;
       }
       if (event.type === "action.proposal") {
+        proposalIdRef.current = event.action_id;
         setActiveProposal(event);
+        setBriefEditing(false);
+        setBriefError(null);
+        if (event.edited) {
+          pushSystem(
+            event.redacted
+              ? "Brief updated. File paths were removed from your edit. Say “Haan” to send it."
+              : "Brief updated. Say “Haan” to send it.",
+          );
+        }
+        return;
+      }
+      if (event.type === "action.editing") {
+        setActiveProposal((prev) =>
+          prev && prev.action_id === event.action_id ? { ...prev, preview: event.preview } : prev,
+        );
+        setBriefEditing(true);
+        setBriefError(null);
+        return;
+      }
+      if (event.type === "action.edit_error") {
+        if (event.error === "BRIEF_EDIT_INVALID") {
+          setBriefError(event.message);
+          return;
+        }
+        proposalIdRef.current = null;
+        setActiveProposal(null);
+        setBriefEditing(false);
+        pushSystem("This brief can't be edited any more. Nothing was sent; ask again.");
         return;
       }
       if (event.type === "action.result") {
+        // A late failure for an older proposal must not close the current card.
+        if (!event.ok && event.action_id && event.action_id !== proposalIdRef.current) return;
         stopThinking();
+        proposalIdRef.current = null;
         setActiveProposal(null);
+        setBriefEditing(false);
         if (event.brief_url) {
-          pushSystem(`Upgrade staged and client brief emailed (${event.brief_id}).`, {
+          pushSystem(`Upgrade staged and brief emailed (${event.brief_id}).`, {
             brief_url: event.brief_url,
           });
         } else if (event.ok) {
           const ticketId = event.ticket?.ticket_id;
-          pushSystem(ticketId ? `Done. Action carried out (${ticketId}).` : "Done. Action carried out.");
+          pushSystem(ticketId ? `RFE filed (${ticketId}).` : "Done.");
         } else if (event.status === "superseded") {
-          pushSystem("You interrupted, so the pending action was cancelled. Nothing was changed.");
+          pushSystem("You cut in, so the pending action was dropped. Nothing changed.");
         } else if (event.status === "cancelled") {
-          pushSystem("Cancelled. Nothing was changed.");
+          pushSystem("Cancelled. Nothing changed.");
         }
         return;
       }
@@ -204,6 +255,9 @@ export default function VoicePage() {
       onAudioChunk: (buf) => {
         const n = buf.byteLength;
         setAudioStats((s) => ({ ...s, receivedBytes: s.receivedBytes + n }));
+        // Only Gemini Live sends real speech. The text engine's audio is a synthetic
+        // placeholder (used for latency tests), so it is not played.
+        if (voiceModeRef.current !== "gemini_live") return;
         playbackNodeRef.current?.port.postMessage(buf, [buf]);
       },
     });
@@ -211,6 +265,15 @@ export default function VoicePage() {
     clientRef.current = client;
     return () => {
       client.disconnect();
+      // A new role or customer starts a new session, and the server drops this session's
+      // pending action with it. Close its card so nobody is left waiting on a dead "yes".
+      if (proposalIdRef.current) {
+        proposalIdRef.current = null;
+        setActiveProposal(null);
+        setBriefEditing(false);
+        setBriefError(null);
+        pushSystem("Switched, so the pending action was dropped. Nothing changed.");
+      }
     };
   }, [role, tenantId, noiseProfile, handleServerEvent, pushSystem]);
 
@@ -253,7 +316,7 @@ export default function VoicePage() {
       setMicActive(true);
     } catch {
       pushSystem(
-        "The microphone isn't available in this browser. Type instead, or tap a line under Try these.",
+        "This browser can't use the mic. Type, or tap a line under Try these.",
       );
     }
   };
@@ -321,9 +384,9 @@ export default function VoicePage() {
   const status = micActive
     ? "Listening. Speak in Hindi, English or a mix."
     : speaking
-      ? "Sutra is speaking. Tap Stop, or just talk, to interrupt."
+      ? "Sutra is speaking. Talk or tap Stop to cut in."
       : thinking
-        ? "Sutra is checking the code, release notes and this customer's setup…"
+        ? `Checking the code and ${tenant.name}'s setup…`
         : "Tap the mic to talk, or type a question.";
 
   return (
@@ -393,8 +456,7 @@ export default function VoicePage() {
               <div className="m-auto max-w-sm py-6 text-center text-sm text-fg-muted">
                 <p className="font-medium text-fg">Nothing said yet</p>
                 <p className="mt-1">
-                  Ask about {tenant.name}&apos;s setup, for example “Will password rotation work on
-                  PostgreSQL 16?”, or start with step 1 of Try these.
+                  Start with line 1 under Try these, or ask your own question about {tenant.name}.
                 </p>
               </div>
             )}
@@ -456,11 +518,15 @@ export default function VoicePage() {
           {activeProposal && (
             <ConfirmationCard
               proposal={activeProposal}
+              editing={briefEditing}
+              editError={briefError}
               onConfirm={(id) => {
                 void ensurePlayback();
                 clientRef.current?.confirmUi(id, "confirm");
               }}
               onCancel={(id) => clientRef.current?.confirmUi(id, "cancel")}
+              onEdit={(id) => clientRef.current?.startBriefEdit(id)}
+              onSaveEdit={(id, points) => clientRef.current?.saveBriefEdit(id, points)}
             />
           )}
 

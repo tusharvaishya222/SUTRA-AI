@@ -11,6 +11,7 @@ from typing import Any, Literal
 
 from app.core.acl import assert_permission
 from app.core.auth import UserContext
+from app.core.dlp import enforce_dlp
 from app.ports.stores import CapabilityStore
 
 ActionType = Literal["stage_pack", "send_compat_brief", "create_rfe_ticket"]
@@ -51,9 +52,45 @@ class ActionCancelledError(ConfirmationError):
         super().__init__("ACTION_CANCELLED", message, status_code=409)
 
 
+class BriefEditError(ConfirmationError):
+    def __init__(self, message: str) -> None:
+        super().__init__("BRIEF_EDIT_INVALID", message, status_code=422)
+
+
 class PayloadMismatchError(ConfirmationError):
     def __init__(self, message: str = "Execution payload does not match confirmed proposal") -> None:
         super().__init__("PAYLOAD_MISMATCH", message, status_code=409)
+
+
+BRIEF_EDIT_WINDOW_SEC = 600
+BRIEF_MAX_POINTS = 6
+BRIEF_MAX_POINT_CHARS = 400
+
+
+def normalize_citations(value: Any) -> list[str]:
+    """Client-brief citations as a list of non-empty strings (models sometimes send one string)."""
+    if value is None:
+        return []
+    items = [value] if isinstance(value, str) else list(value)
+    return [str(c).strip() for c in items if str(c).strip()]
+
+
+def brief_preview(
+    action_type: str, payload: dict[str, Any], citations: list[str] | None = None
+) -> dict[str, Any] | None:
+    """What a client brief proposal will send, for the engineer to check on screen."""
+    if action_type != "send_compat_brief":
+        return None
+    return {
+        "recipient_email": payload.get("recipient_email", ""),
+        "product": payload.get("product", ""),
+        "connector": payload.get("connector", ""),
+        "stage_target_version": payload.get("stage_target_version"),
+        "summary_points": list(payload.get("summary_points") or []),
+        "citations": normalize_citations(
+            citations if citations is not None else payload.get("citations_for_brief")
+        ),
+    }
 
 
 def canonical_payload_hash(payload: dict[str, Any]) -> str:
@@ -77,24 +114,36 @@ _NEGATIVE_PHRASES = (
 )
 _NEGATIVE_WORDS = frozenset(
     {
-        "nahi", "nahin", "na", "mat", "ruko", "wait", "cancel", "stop", "no", "nope", "dont", "abort",
-        "नहीं", "नही", "ना", "मत", "रुको", "रुकिए",
+        "nahi", "nahin", "nai", "mat", "ruko", "wait", "cancel", "stop", "no", "nope", "dont", "abort",
+        "नहीं", "नही", "मत", "रुको", "रुकिए", "نہیں",
     }
 )
+# "na" is "no" when it leads ("na, rehne do"), but an emphatic yes when it trails
+# ("bhej do na", "haan na"), so it only counts as a refusal at the start.
+_LEADING_NEGATIVES = frozenset({"na", "ना"})
 _CONDITIONAL_WORDS = frozenset(
     {
         "par", "lekin", "but", "pehle", "puchna", "maybe", "shayad", "baad", "later", "check", "if", "agar",
         "पर", "लेकिन", "मगर", "पहले", "पूछना", "शायद", "बाद", "अगर", "चेक",
     }
 )
+# Any approving reply opens the gate; refusals and conditions above still win.
 _POSITIVE_PHRASES = (
-    "bhej do", "kar do", "theek hai", "go ahead", "stage karo",
-    "भेज दो", "कर दो", "ठीक है", "जी हाँ", "जी हां",
+    "bhej do", "bhejdo", "kar do", "kardo", "theek hai", "thik hai", "theek h", "go ahead",
+    "stage karo", "do it", "send it", "sounds good", "of course", "sahi hai", "ho jaye",
+    "भेज दो", "कर दो", "ठीक है", "जी हाँ", "जी हां", "सही है",
 )
 _POSITIVE_WORDS = frozenset(
     {
-        "haan", "haanji", "ha", "han", "yes", "yep", "confirm", "confirmed", "proceed",
-        "हाँ", "हां", "हा", "हाँजी", "हांजी",
+        "haan", "haanji", "hanji", "haa", "haaa", "ha", "han", "hā", "hāṁ", "ji", "jee",
+        "yes", "yeah", "yea", "yep", "yup", "ok", "okay", "okey", "okk", "sure",
+        "confirm", "confirmed", "proceed", "approve", "approved", "done",
+        "chalo", "bilkul", "zaroor", "zarur", "accha", "acha", "achha", "thik", "theek",
+        # Not "bhejo"/"karo": those are how a request is phrased ("brief bhejo"), and the
+        # request itself must never count as the approval of what it asked for.
+        "perfect",
+        "हाँ", "हां", "हा", "हाँजी", "हांजी", "जी", "ओके", "ठीक", "बिल्कुल", "ज़रूर", "जरूर",
+        "अच्छा", "चलो", "ہاں", "جی",
     }
 )
 
@@ -109,6 +158,13 @@ def _normalize_utterance(transcript: str) -> str:
     ).strip()
 
 
+def is_new_request(transcript: str) -> bool:
+    """An unclear answer that is really a new question ("PG 16 ... AcmeBank pe chalega?").
+    It should drop the pending card and be answered, not be met with "Haan ya nahi?"."""
+    words = _normalize_utterance(transcript).split()
+    return "?" in transcript or "؟" in transcript or len(words) > 3
+
+
 def classify_confirmation_utterance(
     transcript: str,
     confidence: float = 1.0,
@@ -121,12 +177,18 @@ def classify_confirmation_utterance(
     if not normalized:
         return "AMBIGUOUS"
 
-    tokens = set(normalized.split())
+    words = normalized.split()
+    tokens = set(words)
 
-    if any(phrase in normalized for phrase in _NEGATIVE_PHRASES) or (tokens & _NEGATIVE_WORDS):
+    if (
+        any(phrase in normalized for phrase in _NEGATIVE_PHRASES)
+        or (tokens & _NEGATIVE_WORDS)
+        or words[0] in _LEADING_NEGATIVES
+    ):
         return "CANCEL"
 
-    if tokens & _CONDITIONAL_WORDS:
+    # A question ("accha, AcmeBank pe chalega?") is a new request, never a yes.
+    if tokens & _CONDITIONAL_WORDS or "?" in transcript or "؟" in transcript:
         return "AMBIGUOUS"
 
     if any(phrase in normalized for phrase in _POSITIVE_PHRASES) or (tokens & _POSITIVE_WORDS):
@@ -141,6 +203,8 @@ class ConfirmationGate:
     def __init__(self, store: CapabilityStore, ttl_seconds: int = 90) -> None:
         self.store = store
         self.ttl_seconds = ttl_seconds
+        # Client briefs on hold while the engineer edits them, keyed by the held action_id.
+        self._brief_drafts: dict[str, dict[str, Any]] = {}
 
     async def propose_action(
         self,
@@ -156,7 +220,21 @@ class ConfirmationGate:
         assert_permission(user_ctx, action_type)
         if action_type == "send_compat_brief" and payload.get("stage_target_version"):
             assert_permission(user_ctx, "stage_pack")
+        payload = dict(payload)
+        if action_type in ("stage_pack", "send_compat_brief"):
+            # The model sometimes passes the tenant only as the top-level argument. The stored
+            # payload must carry it, because execution replays (and re-hashes) this payload.
+            named = payload.get("tenant_id")
+            if named is not None and str(named).strip().lower() != tenant_id.strip().lower():
+                raise PayloadMismatchError("Proposal names two different customers")
+            payload["tenant_id"] = tenant_id
+        if action_type == "send_compat_brief" and "citations_for_brief" in payload:
+            payload["citations_for_brief"] = normalize_citations(payload["citations_for_brief"])
         await self.store.supersede_pending_actions(session_id)
+        # A new proposal replaces any brief that was on hold for editing.
+        self._brief_drafts = {
+            k: v for k, v in self._brief_drafts.items() if v["session_id"] != session_id
+        }
 
         current_time = now or datetime.now(UTC)
         action_id = f"act-{uuid.uuid4().hex[:12]}"
@@ -296,6 +374,147 @@ class ConfirmationGate:
             confidence=1.0,
             now=now,
         )
+
+    async def begin_brief_edit(
+        self,
+        *,
+        action_id: str,
+        session_id: str,
+        user_ctx: UserContext,
+        now: datetime | None = None,
+    ) -> dict[str, Any]:
+        """Put a pending client brief on hold so the engineer can edit it.
+
+        The proposal is superseded at once, so no spoken or on-screen "Haan" can send the
+        unedited text while the edit is open. finish_brief_edit files a fresh proposal.
+        """
+        current_time = now or datetime.now(UTC)
+        record = await self._load_pending_for_decision(
+            action_id=action_id, session_id=session_id, user_ctx=user_ctx, current_time=current_time
+        )
+        if record["action_type"] != "send_compat_brief":
+            raise BriefEditError("Only client briefs can be edited")
+        if record["status"] != "pending":
+            raise ConfirmationRequiredError("This brief was already approved")
+        payload = record["payload_json"]
+        if isinstance(payload, str):
+            payload = json.loads(payload)
+        await self.store.update_pending_action(action_id, {"status": "superseded"})
+        self._brief_drafts[action_id] = {
+            "session_id": session_id,
+            "user_id": user_ctx.user_id,
+            "tenant_id": record["tenant_id"],
+            "payload": payload,
+            "readback_text": record["readback_text"],
+            "edit_deadline": current_time + timedelta(seconds=BRIEF_EDIT_WINDOW_SEC),
+        }
+        await self.store.append_audit_log(
+            {
+                "session_id": session_id,
+                "user_id": user_ctx.user_id,
+                "user_role": user_ctx.role,
+                "event_type": "brief_edit_started",
+                "details_json": {"action_id": action_id},
+            }
+        )
+        return {"action_id": action_id, "payload": payload}
+
+    def held_brief_id(self, session_id: str) -> str | None:
+        """The action_id of the brief this session has on hold for editing, if any."""
+        for action_id, draft in self._brief_drafts.items():
+            if draft["session_id"] == session_id:
+                return action_id
+        return None
+
+    async def discard_brief_edit(
+        self, *, action_id: str, session_id: str, user_ctx: UserContext
+    ) -> bool:
+        """Drop a held brief without sending it (the user said no while editing)."""
+        draft = self._brief_drafts.get(action_id)
+        if draft is None or draft["session_id"] != session_id or draft["user_id"] != user_ctx.user_id:
+            return False
+        self._brief_drafts.pop(action_id, None)
+        await self.store.append_audit_log(
+            {
+                "session_id": session_id,
+                "user_id": user_ctx.user_id,
+                "user_role": user_ctx.role,
+                "event_type": "brief_edit_cancelled",
+                "details_json": {"action_id": action_id},
+            }
+        )
+        return True
+
+    async def finish_brief_edit(
+        self,
+        *,
+        action_id: str,
+        session_id: str,
+        user_ctx: UserContext,
+        summary_points: list[str] | None,
+        now: datetime | None = None,
+    ) -> dict[str, Any]:
+        """Close an open edit and file a new proposal for the (possibly edited) brief.
+
+        Only summary_points can change; recipient, tenant, versions and sources are kept
+        from the original proposal. Edited points go through the client-brief DLP scan
+        first, so the card shows exactly what will be emailed. summary_points=None keeps
+        the original text. The new proposal still needs its own "Haan".
+        """
+        current_time = now or datetime.now(UTC)
+        draft = self._brief_drafts.get(action_id)
+        if draft is None:
+            raise ConfirmationRequiredError("No brief is being edited")
+        if draft["session_id"] != session_id or draft["user_id"] != user_ctx.user_id:
+            raise ConfirmationForbiddenError()
+        if draft["edit_deadline"] <= current_time:
+            self._brief_drafts.pop(action_id, None)
+            raise ActionExpiredError("The edit window closed; ask Sutra again")
+
+        payload = dict(draft["payload"])
+        redacted = False
+        edited = summary_points is not None
+        if summary_points is not None:
+            points = [p.strip() for p in summary_points if isinstance(p, str) and p.strip()]
+            if not points:
+                raise BriefEditError("The brief needs at least one point")
+            if len(points) > BRIEF_MAX_POINTS:
+                raise BriefEditError(f"Keep the brief to {BRIEF_MAX_POINTS} points or fewer")
+            if any(len(p) > BRIEF_MAX_POINT_CHARS for p in points):
+                raise BriefEditError(f"Keep each point under {BRIEF_MAX_POINT_CHARS} characters")
+            safe: list[str] = []
+            for point in points:
+                scan = await enforce_dlp(
+                    point, user_ctx, self.store, session_id, is_client_brief=True
+                )
+                redacted = redacted or scan.blocked
+                safe.append(scan.sanitized_text)
+            payload["summary_points"] = safe
+
+        self._brief_drafts.pop(action_id, None)
+        record = await self.propose_action(
+            session_id=session_id,
+            user_ctx=user_ctx,
+            tenant_id=draft["tenant_id"],
+            action_type="send_compat_brief",
+            payload=payload,
+            readback_text=draft["readback_text"],
+            now=current_time,
+        )
+        await self.store.append_audit_log(
+            {
+                "session_id": session_id,
+                "user_id": user_ctx.user_id,
+                "user_role": user_ctx.role,
+                "event_type": "brief_edited" if edited else "brief_edit_discarded",
+                "details_json": {
+                    "previous_action_id": action_id,
+                    "action_id": record["action_id"],
+                    "redacted": redacted,
+                },
+            }
+        )
+        return {**record, "edited": edited, "redacted": redacted}
 
     async def supersede_on_barge_in(self, *, session_id: str, user_ctx: UserContext) -> int:
         count = await self.store.supersede_pending_actions(session_id)

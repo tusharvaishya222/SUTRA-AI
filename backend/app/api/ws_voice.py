@@ -13,6 +13,7 @@ from fastapi import APIRouter, Query, WebSocket, WebSocketDisconnect
 from app.api.live_bridge import SPEECH_DBFS, LiveVoiceBridge
 from app.core.audio import apply_speech_band_filter, chunk_pcm16, compute_rms_dbfs
 from app.core.auth import AuthError, resolve_user_context
+from app.core.confirmation import ConfirmationError
 from app.core.container import SutraContainer
 
 router = APIRouter(tags=["voice"])
@@ -325,6 +326,7 @@ async def voice_websocket_endpoint(
                             "action_type": turn.proposal["action_type"],
                             "readback_text": turn.proposal["readback_text"],
                             "expires_at": turn.proposal["expires_at"],
+                            "preview": turn.proposal.get("preview"),
                         }
                     )
                 if turn.action_result is not None:
@@ -353,13 +355,25 @@ async def voice_websocket_endpoint(
             elif msg_type == "action.confirm_ui" and (bridge := current_live()) is not None:
                 await bridge.ui_decision(str(payload["action_id"]), str(payload["decision"]))
             elif msg_type == "action.confirm_ui":
-                result = await container.voice_provider.handle_ui_decision(
+                try:
+                    result = await container.voice_provider.handle_ui_decision(
+                        session_id=session_id,
+                        user_ctx=user_ctx,
+                        action_id=str(payload["action_id"]),
+                        decision=str(payload["decision"]),
+                    )
+                except ConfirmationError as exc:
+                    result = {"ok": False, "error": exc.code, "action_id": str(payload["action_id"])}
+                await websocket.send_json({"type": "action.result", **result})
+            elif msg_type in ("action.edit_start", "action.edit_save"):
+                await _handle_brief_edit(
+                    websocket=websocket,
+                    container=container,
+                    bridge=current_live(),
                     session_id=session_id,
                     user_ctx=user_ctx,
-                    action_id=str(payload["action_id"]),
-                    decision=str(payload["decision"]),
+                    payload=payload,
                 )
-                await websocket.send_json({"type": "action.result", **result})
     except WebSocketDisconnect:
         pass
     finally:
@@ -370,3 +384,46 @@ async def voice_websocket_endpoint(
             active_audio_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await active_audio_task
+
+
+async def _handle_brief_edit(
+    *,
+    websocket: WebSocket,
+    container: SutraContainer,
+    bridge: LiveVoiceBridge | None,
+    session_id: str,
+    user_ctx: Any,
+    payload: dict[str, Any],
+) -> None:
+    """Edit a client brief before it is sent: hold it, then re-propose the edited text."""
+    action_id = str(payload.get("action_id", ""))
+    raw_points = payload.get("summary_points")
+    points = [str(p) for p in raw_points] if isinstance(raw_points, list) else None
+    try:
+        if payload["type"] == "action.edit_start":
+            if bridge is not None:
+                held = await bridge.begin_brief_edit(action_id)
+            else:
+                held = await container.voice_provider.begin_brief_edit(
+                    session_id=session_id, user_ctx=user_ctx, action_id=action_id
+                )
+            await websocket.send_json({"type": "action.editing", **held})
+        elif bridge is not None:
+            await bridge.finish_brief_edit(action_id, points)
+        else:
+            view = await container.voice_provider.finish_brief_edit(
+                session_id=session_id,
+                user_ctx=user_ctx,
+                action_id=action_id,
+                summary_points=points,
+            )
+            await websocket.send_json({"type": "action.proposal", **view})
+    except ConfirmationError as exc:
+        await websocket.send_json(
+            {
+                "type": "action.edit_error",
+                "action_id": action_id,
+                "error": exc.code,
+                "message": str(exc),
+            }
+        )

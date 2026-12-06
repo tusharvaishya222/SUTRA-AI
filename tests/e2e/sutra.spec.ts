@@ -82,7 +82,7 @@ test.describe("Sutra End-to-End Journeys (E2E-01 to E2E-05)", () => {
 
     await page.getByTestId("confirm-nahi").click();
     await expect(page.getByTestId("voice-transcript")).toContainText(
-      /Action cancelled/i
+      /Cancelled. Nothing changed/i
     );
 
     const state = await (await request.get(`${MOCK_URL}/inspection/state`)).json();
@@ -107,12 +107,12 @@ test.describe("Sutra End-to-End Journeys (E2E-01 to E2E-05)", () => {
       .fill("CockroachDB 24 kerberos_fips rotation FinBank pe milega?");
     await page.getByTestId("send-utterance-btn").click();
     await expect(page.getByTestId("voice-transcript")).toContainText(
-      /verified nahi hai/i
+      /confirm nahi kar sakta/i
     );
     await expect(page.getByTestId("confirmation-card")).toBeVisible();
     await page.getByTestId("confirm-haan").click();
     await expect(page.getByTestId("voice-transcript")).toContainText(
-      /Action carried out/i
+      /RFE filed/i
     );
 
     const state = await (await request.get(`${MOCK_URL}/inspection/state`)).json();
@@ -124,7 +124,7 @@ test.describe("Sutra End-to-End Journeys (E2E-01 to E2E-05)", () => {
       .fill("Field note: FinBank PG 16 TLS requires ca_bundle_pem flag.");
     await page.getByTestId("send-utterance-btn").click();
     await expect(page.getByTestId("voice-transcript")).toContainText(
-      /review queue mein save ho gaya/i
+      /Note save ho gaya/i
     );
 
     await page.goto("/console");
@@ -132,7 +132,7 @@ test.describe("Sutra End-to-End Journeys (E2E-01 to E2E-05)", () => {
     const approveBtn = page.locator('[data-testid^="approve-review-"]').first();
     await expect(approveBtn).toBeVisible({ timeout: 10000 });
     await approveBtn.click();
-    await expect(page.getByText(/promoted to live KB/i)).toBeVisible();
+    await expect(page.getByText(/Sutra uses this from now on/i)).toBeVisible();
   });
 
   test("E2E-04: Real OpenBao PR replay -> Drift Alert -> Fix Doc persists across reload", async ({
@@ -176,7 +176,7 @@ test.describe("Sutra End-to-End Journeys (E2E-01 to E2E-05)", () => {
     const supportFooter = await page
       .getByTestId("matrix-provenance-footer")
       .innerText();
-    expect(supportFooter).toContain("release manifest proof only");
+    expect(supportFooter).toContain("You see release notes only");
     expect(supportFooter).not.toContain("scram.go:");
 
     // Switch to core_dev: scram.go:<line> revealed and Drift panel unlocked
@@ -204,12 +204,12 @@ test.describe("Sutra End-to-End Journeys (E2E-01 to E2E-05)", () => {
       .fill("Kya OpenBao QuantumDB support karta hai?");
     await page.getByTestId("send-utterance-btn").click();
     await expect(page.getByTestId("voice-transcript")).toContainText(
-      /verified nahi hai/i
+      /confirm nahi kar sakta/i
     );
     await expect(page.getByTestId("confirmation-card")).toBeVisible();
     await page.getByTestId("confirm-haan").click();
     await expect(page.getByTestId("voice-transcript")).toContainText(
-      /Action carried out/i
+      /RFE filed/i
     );
 
     const state = await (await request.get(`${MOCK_URL}/inspection/state`)).json();
@@ -231,7 +231,7 @@ test.describe("Sutra End-to-End Journeys (E2E-01 to E2E-05)", () => {
 
     await page.getByTestId("native-gh-pr-btn").click();
     await expect(
-      page.getByText(/Processed native GitHub pull_request webhook/i)
+      page.getByText(/Checked made-up PR #\d+ against openbao\/openbao/i)
     ).toBeVisible();
     const oracleCard = page
       .locator('[data-testid^="drift-card-"]', { hasText: "oracle-connector" })

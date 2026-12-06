@@ -251,39 +251,27 @@ export async function syncGitHubRepo(
   return resp.json();
 }
 
-export async function triggerNativeGitHubPrWebhook(payload: {
-  prNumber: number;
-  commitSha: string;
-  repoFullName: string;
-  title: string;
-  diffText: string;
-  docExcerpt?: string;
-}): Promise<Record<string, unknown>> {
-  const resp = await fetch(`${BACKEND_URL}/api/webhooks/github/pr`, {
+/**
+ * The console's "Send a sample webhook" button: a made-up merged PR checked for drift on the
+ * synced repository. Role-checked by the server; nothing is fetched from or sent to GitHub.
+ */
+export async function sendSampleWebhook(
+  role: Role,
+  payload: { prNumber: number; title: string; diffText: string; docExcerpt?: string }
+): Promise<Record<string, unknown>> {
+  const resp = await fetch(`${BACKEND_URL}/api/console/sample-webhook`, {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "X-GitHub-Event": "pull_request",
-    },
+    headers: await roleHeaders(role),
     body: JSON.stringify({
-      action: "closed",
-      number: payload.prNumber,
-      pull_request: {
-        number: payload.prNumber,
-        merged: true,
-        merge_commit_sha: payload.commitSha,
-        title: payload.title,
-        diff_url: `https://github.com/${payload.repoFullName}/pull/${payload.prNumber}.diff`,
-      },
-      repository: {
-        full_name: payload.repoFullName,
-      },
+      pr_number: payload.prNumber,
+      title: payload.title,
       diff_text: payload.diffText,
       doc_excerpt: payload.docExcerpt ?? "",
     }),
   });
   if (!resp.ok) {
-    throw new Error(`Native GitHub PR webhook failed: ${resp.status}`);
+    const errBody = await resp.json().catch(() => ({}));
+    throw new Error(errBody.detail ?? `Sample webhook failed: ${resp.status}`);
   }
   return resp.json();
 }

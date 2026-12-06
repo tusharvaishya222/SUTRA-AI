@@ -93,6 +93,15 @@ class GeminiLiveADKProvider:
             input_audio_transcription=types.AudioTranscriptionConfig(),
             output_audio_transcription=types.AudioTranscriptionConfig(),
             speech_config=speech_config,
+            # A one-word "Haan" is short and quiet: start listening on less speech, and end the
+            # turn after a short pause so the answer reaches the confirmation gate promptly.
+            realtime_input_config=types.RealtimeInputConfig(
+                automatic_activity_detection=types.AutomaticActivityDetection(
+                    start_of_speech_sensitivity=types.StartSensitivity.START_SENSITIVITY_HIGH,
+                    end_of_speech_sensitivity=types.EndSensitivity.END_SENSITIVITY_HIGH,
+                    silence_duration_ms=600,
+                )
+            ),
         )
 
     async def stream_live_audio(
@@ -154,4 +163,26 @@ class GeminiLiveADKProvider:
             user_ctx=user_ctx,
             action_id=action_id,
             decision=decision,
+        )
+
+    async def begin_brief_edit(
+        self, *, session_id: str, user_ctx: UserContext, action_id: str
+    ) -> dict[str, Any]:
+        return await self._fallback.begin_brief_edit(
+            session_id=session_id, user_ctx=user_ctx, action_id=action_id
+        )
+
+    async def finish_brief_edit(
+        self,
+        *,
+        session_id: str,
+        user_ctx: UserContext,
+        action_id: str,
+        summary_points: list[str] | None,
+    ) -> dict[str, Any]:
+        return await self._fallback.finish_brief_edit(
+            session_id=session_id,
+            user_ctx=user_ctx,
+            action_id=action_id,
+            summary_points=summary_points,
         )

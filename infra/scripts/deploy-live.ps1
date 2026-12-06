@@ -29,6 +29,10 @@ param(
     [int]$MaxLiveSessions = 20,
     [int]$MaxSessionSec = 300,
     [int]$LiveIdleSec = 120,
+    # Agent Engine -> POST /api/agent-tools/*: Secret Manager secret holding the shared key
+    # (empty = endpoint stays disabled), and the server-side role directory for its callers.
+    [string]$AgentKeySecret = "sutra-agent-service-key",
+    [string]$AgentRoleMap = "core-dev@sutra.demo=core_dev,support@sutra.demo=support_engineer,partner@sutra.demo=partner_tech",
     [switch]$DryRun
 )
 
@@ -126,7 +130,8 @@ $EnvVars = "^##^" + (@(
     "MAX_LIVE_SESSIONS_PER_USER=5",
     "MAX_VOICE_SESSION_SEC=$MaxSessionSec",
     "LIVE_IDLE_SEC=$LiveIdleSec",
-    "SUTRA_JWT_SECRET=$JwtSecret"
+    "SUTRA_JWT_SECRET=$JwtSecret",
+    "GEMINI_ENTERPRISE_ROLE_MAP=$AgentRoleMap"
 ) -join "##")
 
 $DeployArgs = @("run", "deploy", $Service, "--image", $Image, "--region", $Region, "--project", $Project,
@@ -134,6 +139,10 @@ $DeployArgs = @("run", "deploy", $Service, "--image", $Image, "--region", $Regio
     "--min-instances", "0", "--max-instances", "1", "--concurrency", "10",
     "--timeout", "900", "--cpu", "1", "--memory", "1Gi", "--port", "8080",
     "--set-env-vars", $EnvVars)
+if ($AgentKeySecret) {
+    # The runtime SA needs roles/secretmanager.secretAccessor on this secret only.
+    $DeployArgs += @("--set-secrets", "AGENT_SERVICE_KEY=${AgentKeySecret}:latest")
+}
 Write-Host "`n== Deploy Cloud Run service $Service" -ForegroundColor Cyan
 Write-Host "   gcloud run deploy $Service --image $Image --service-account $Sa --min-instances 0 --max-instances 1 --concurrency 10 --timeout 900 --cpu 1 --memory 1Gi --allow-unauthenticated --set-env-vars <hidden: includes the signing secret>"
 if (-not $DryRun) {

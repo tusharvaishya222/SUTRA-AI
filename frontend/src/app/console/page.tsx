@@ -21,7 +21,7 @@ import {
   rejectReviewItem,
   replayRealPr,
   syncGitHubRepo,
-  triggerNativeGitHubPrWebhook,
+  sendSampleWebhook,
 } from "@/lib/api-client";
 import type {
   CapabilityItem,
@@ -112,25 +112,27 @@ export default function ConsolePage() {
 
   const handleNativeGitHubPr = async (repoFullName: string) => {
     const prNumber = 1400 + Math.floor(Math.random() * 500);
-    await triggerNativeGitHubPrWebhook({
-      prNumber,
-      commitSha: `gh-native-${prNumber}`,
-      repoFullName,
-      title: `feat(oracle): gate pdb_reconcile to v3.9+ (PR #${prNumber})`,
-      diffText: [
-        "diff --git a/internal/builtin/database/oracle/oracle.go b/internal/builtin/database/oracle/oracle.go",
-        "--- a/internal/builtin/database/oracle/oracle.go",
-        "+++ b/internal/builtin/database/oracle/oracle.go",
-        "@@ -90,4 +90,6 @@",
-        '+// min_version: "v3.9" required for pdb_reconcile',
-        '+if pluginVersion < "v3.9" { return fmt.Errorf("PDB reconcile requires v3.9+") }',
-      ].join("\n"),
-      docExcerpt:
-        "Docs claim Oracle 19c PDB reconcile works in v3.8; PR diff gates it to v3.9.",
-    });
-    setStatusMessage(
-      `Processed native GitHub pull_request webhook #${prNumber} from ${repoFullName}.`
-    );
+    try {
+      await sendSampleWebhook(role, {
+        prNumber,
+        title: `feat(oracle): gate pdb_reconcile to v3.9+ (PR #${prNumber})`,
+        diffText: [
+          "diff --git a/internal/builtin/database/oracle/oracle.go b/internal/builtin/database/oracle/oracle.go",
+          "--- a/internal/builtin/database/oracle/oracle.go",
+          "+++ b/internal/builtin/database/oracle/oracle.go",
+          "@@ -90,4 +90,6 @@",
+          '+// min_version: "v3.9" required for pdb_reconcile',
+          '+if pluginVersion < "v3.9" { return fmt.Errorf("PDB reconcile requires v3.9+") }',
+        ].join("\n"),
+        docExcerpt:
+          "Docs claim Oracle 19c PDB reconcile works in v3.8; PR diff gates it to v3.9.",
+      });
+      setStatusMessage(
+        `Checked made-up PR #${prNumber} against ${repoFullName}. Nothing was sent to GitHub.`
+      );
+    } catch (err) {
+      setStatusMessage(err instanceof Error ? err.message : "Sample webhook failed");
+    }
     await loadAll();
   };
 
@@ -146,9 +148,8 @@ export default function ConsolePage() {
         <div className="max-w-3xl">
           <h1 className="text-2xl font-semibold tracking-tight">What Sutra knows</h1>
           <p className="mt-1 text-sm text-fg-muted">
-            Everything Sutra answers from: what each connector version supports, docs that have
-            drifted from the code, and field notes waiting for sign-off. What you see depends on
-            who you&apos;re viewing as.
+            What Sutra answers from: what each connector version supports, where the docs disagree
+            with the code, and field notes waiting for approval. What you see depends on your role.
           </p>
         </div>
 
@@ -205,7 +206,7 @@ export default function ConsolePage() {
               items={reviewItems}
               onApprove={async (id) => {
                 await approveReviewItem(role, id);
-                setStatusMessage(`Approved ${id}; it is now promoted to live KB and Sutra will use it.`);
+                setStatusMessage("Approved. Sutra uses this from now on.");
                 await loadAll();
               }}
               onReject={async (id) => {

@@ -47,7 +47,10 @@ class RemoteSutraTools:
         self._client = http_client
 
     def _headers(self) -> dict[str, str]:
-        headers = {"X-Sutra-Agent-Key": self.service_key}
+        # Read at call time when not given: Agent Engine injects the secret as an env var in
+        # its container, after this object was built and pickled on the deploy machine.
+        key = self.service_key or os.environ.get("SUTRA_AGENT_SERVICE_KEY", "")
+        headers = {"X-Sutra-Agent-Key": key}
         if self.id_token_audience:
             import google.auth.transport.requests
             import google.oauth2.id_token
@@ -174,15 +177,20 @@ class RemoteSutraTools:
         )
 
     def as_tool_list(self) -> list[Any]:
-        tools = [
-            self.capability_lookup,
-            self.tenant_pack_check,
-            self.search_knowledge,
-            self.propose_action,
-            self.execute_confirmed_action,
-            self.find_code_owner,
-            self.save_field_note,
-        ]
-        for fn in tools:  # same descriptions the voice agent's model sees
-            fn.__func__.__doc__ = getattr(SutraToolkit, fn.__name__).__doc__
-        return tools
+        return [getattr(self, name) for name in TOOL_NAMES]
+
+
+TOOL_NAMES = (
+    "capability_lookup",
+    "tenant_pack_check",
+    "search_knowledge",
+    "propose_action",
+    "execute_confirmed_action",
+    "find_code_owner",
+    "save_field_note",
+)
+
+# Same descriptions the voice agent's model sees. Set at import, not in as_tool_list: Agent
+# Engine unpickles these methods by reference and re-imports this module in its container.
+for _name in TOOL_NAMES:
+    getattr(RemoteSutraTools, _name).__doc__ = getattr(SutraToolkit, _name).__doc__

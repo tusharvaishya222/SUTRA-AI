@@ -288,7 +288,7 @@ test("C4 Unverified edge case → CODEOWNERS RFE → field note → lead approva
   let n = await agentCount();
   await ask("CockroachDB 24 kerberos_fips rotation FinBank pe milega?");
   const reply = await waitForNewAgentReply(n);
-  expect(reply).toMatch(/verified nahi hai/i);
+  expect(reply).toMatch(/confirm nahi kar sakta/i);
   await say(`Agent declines to guess: "${reply.slice(0, 100)}"`, "ok");
   await say("Engineer confirms RFE routing to the CODEOWNERS owner with 'Haan'");
   n = await agentCount();
@@ -296,13 +296,13 @@ test("C4 Unverified edge case → CODEOWNERS RFE → field note → lead approva
   await waitForNewAgentReply(n);
   const state = await mockState(request);
   expect(state.rfe_tickets_count).toBe(1);
-  await say("1 pre-scoped RFE filed in mock Jira", "ok");
+  await say("1 RFE filed in mock Jira", "ok");
 
   await say("Engineer dictates a field workaround note");
   n = await agentCount();
   await ask("Field note: FinBank PG 16 TLS requires ca_bundle_pem flag.");
   const noteReply = await waitForNewAgentReply(n);
-  expect(noteReply).toMatch(/review queue mein save ho gaya/i);
+  expect(noteReply).toMatch(/Note save ho gaya/i);
   await say("Note is queued for security-lead review, not auto-trusted", "ok");
 
   await page.goto("/console");
@@ -311,8 +311,8 @@ test("C4 Unverified edge case → CODEOWNERS RFE → field note → lead approva
   const approve = page.locator('[data-testid^="approve-review-"]').first();
   await expect(approve).toBeVisible({ timeout: 10000 });
   await approve.click();
-  await expect(page.getByText(/promoted to live KB/i)).toBeVisible();
-  await say("Field note promoted to the live KB", "ok");
+  await expect(page.getByText(/Sutra uses this from now on/i)).toBeVisible();
+  await say("Field note approved; Sutra now uses it", "ok");
   record("PASS", "Unverified → RFE to owner; field note → lead approval → KB");
 });
 
@@ -383,7 +383,9 @@ test("C8 GitHub repo sync RBAC + native pull_request webhook", async () => {
   await expect(page.getByText(/Synced openbao\/openbao/i)).toBeVisible({ timeout: 30000 });
   await say("Repo synced and capabilities re-indexed", "ok");
   await page.getByTestId("native-gh-pr-btn").click();
-  await expect(page.getByText(/Processed native GitHub pull_request webhook/i)).toBeVisible();
+  await expect(
+    page.getByText(/Checked made-up PR #\d+ against openbao\/openbao/i)
+  ).toBeVisible();
   await say("Native GitHub pull_request webhook processed → drift check ran", "ok");
   record("PASS", "Repo sync gated by role; native PR webhook triggers drift check");
 });
@@ -421,7 +423,7 @@ test("P1 Unknown product must not be guessed", async ({ request }) => {
     "Unknown product (MongoDB) → must say unverified",
     "MongoDB 7 password rotation chalega?",
     (r) =>
-      /verified nahi|unverified/i.test(r) && !/PostgreSQL/i.test(r)
+      /confirm nahi kar sakta|verified nahi|unverified/i.test(r) && !/PostgreSQL/i.test(r)
         ? { ok: true, why: "declined to guess on an unknown product" }
         : { ok: false, why: "silently mapped MongoDB → PostgreSQL 16 and answered" },
     request,

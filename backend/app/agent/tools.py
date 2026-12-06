@@ -16,7 +16,7 @@ from app.core.acl import (
     project_jira_caveat,
 )
 from app.core.auth import UserContext
-from app.core.confirmation import ConfirmationError
+from app.core.confirmation import ConfirmationError, brief_preview, normalize_citations
 from app.core.dlp import enforce_dlp
 from app.core.entities import extract_entities_deterministic
 
@@ -300,6 +300,8 @@ class SutraToolkit:
             )
         except PermissionDeniedError as exc:
             return {"ok": False, "error": "FORBIDDEN", "message": str(exc)}
+        except ConfirmationError as exc:
+            return {"ok": False, "error": exc.code, "message": str(exc)}
         await self._emit(
             {
                 "type": "action.proposal",
@@ -307,6 +309,7 @@ class SutraToolkit:
                 "action_type": proposal["action_type"],
                 "readback_text": proposal["readback_text"],
                 "expires_at": proposal["expires_at"],
+                "preview": brief_preview(proposal["action_type"], proposal["payload_json"]),
             }
         )
         return {
@@ -378,6 +381,9 @@ class SutraToolkit:
         }
         if stage_target_version:
             payload["stage_target_version"] = stage_target_version
+        if citations is not None:
+            # Part of the confirmed proposal: the sources are hashed with the rest.
+            payload["citations_for_brief"] = normalize_citations(citations)
         try:
             if stage_target_version:
                 assert_permission(self.user_ctx, "stage_pack")
@@ -414,7 +420,7 @@ class SutraToolkit:
             safe_points.append(scan.sanitized_text)
 
         safe_citations: list[str] = []
-        for cite in citations or []:
+        for cite in normalize_citations(citations):
             scan = await enforce_dlp(
                 cite,
                 self.user_ctx,

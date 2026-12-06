@@ -4,12 +4,18 @@ from __future__ import annotations
 
 import time
 import uuid
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from app.agent.tools import SutraToolkit
 from app.core.audio import synthesize_pcm16_speech_cadence
 from app.core.auth import UserContext
-from app.core.confirmation import ConfirmationError, classify_confirmation_utterance
+from app.core.confirmation import (
+    ConfirmationError,
+    brief_preview,
+    classify_confirmation_utterance,
+    is_new_request,
+)
 from app.core.dlp import enforce_dlp
 from app.core.entities import detect_language
 from app.core.replies import reply as render_reply
@@ -37,6 +43,7 @@ class MockLiveVoiceProvider:
     def __init__(self, container: SutraContainer) -> None:
         self.container = container
         self._active_proposal_by_session: dict[str, dict[str, Any]] = {}
+        self._held_citations: dict[str, list[str]] = {}
 
     async def _execute_confirmed_proposal(
         self,
@@ -57,7 +64,7 @@ class MockLiveVoiceProvider:
                 product=payload["product"],
                 connector=payload["connector"],
                 summary_points=payload["summary_points"],
-                citations=proposal_ctx.get("citations", []),
+                citations=payload.get("citations_for_brief"),
                 confirmation_token=action_id,
                 stage_target_version=payload.get("stage_target_version"),
             )
@@ -95,11 +102,64 @@ class MockLiveVoiceProvider:
         tool_calls = 0
         utter_lang = detect_language(text)
 
+        # Branch 0: a client brief is on hold while the engineer edits it on screen.
+        gate = self.container.confirmation_gate
+        held_id = gate.held_brief_id(session_id)
+        if held_id is not None:
+            intent = classify_confirmation_utterance(text, confidence=confidence)
+            if intent in ("CONFIRM", "CANCEL"):
+                action_result: dict[str, Any] | None = None
+                if intent == "CANCEL":
+                    await gate.discard_brief_edit(
+                        action_id=held_id, session_id=session_id, user_ctx=user_ctx
+                    )
+                    self._held_citations.pop(held_id, None)
+                    reply = render_reply("cancelled", utter_lang)
+                    action_result = {"ok": False, "status": "cancelled", "action_id": held_id}
+                else:
+                    reply = render_reply("brief_on_hold", utter_lang)
+                scan = await enforce_dlp(reply, user_ctx, self.container.store, session_id)
+                return VoiceTurnOutput(
+                    turn_id=turn_id,
+                    transcript_user=text,
+                    transcript_agent=scan.sanitized_text,
+                    language=language_hint,
+                    action_result=action_result,
+                    pcm_audio_24k=synthesize_pcm16_speech_cadence(duration_ms=240),
+                    tool_latency_ms=round((time.perf_counter() - t0) * 1000.0, 2),
+                    estimated_cost_inr=estimate_turn_cost_inr(12.0, 0),
+                    resolved_onsite=False,
+                )
+
         # Branch 1: Check active pending confirmation proposal
         active_prop = self._active_proposal_by_session.get(session_id)
         if active_prop is not None:
             intent = classify_confirmation_utterance(text, confidence=confidence)
-            if intent in ("CONFIRM", "CANCEL") or len(text.split()) <= 8:
+            if intent == "AMBIGUOUS" and is_new_request(text):
+                # A new question drops the pending card and gets answered.
+                await self.container.confirmation_gate.supersede_on_barge_in(
+                    session_id=session_id, user_ctx=user_ctx
+                )
+                self._active_proposal_by_session.pop(session_id, None)
+                out = await self.process_utterance(
+                    session_id=session_id,
+                    user_ctx=user_ctx,
+                    tenant_id=tenant_id,
+                    text=text,
+                    confidence=confidence,
+                    language_hint=language_hint,
+                )
+                if out.action_result is None:
+                    out = replace(
+                        out,
+                        action_result={
+                            "ok": False,
+                            "status": "superseded",
+                            "action_id": active_prop["action_id"],
+                        },
+                    )
+                return out
+            if intent in ("CONFIRM", "CANCEL") or not is_new_request(text):
                 try:
                     decision = await self.container.confirmation_gate.handle_spoken_confirmation(
                         action_id=active_prop["action_id"],
@@ -110,7 +170,7 @@ class MockLiveVoiceProvider:
                     )
                 except ConfirmationError as exc:
                     self._active_proposal_by_session.pop(session_id, None)
-                    reply = render_reply("confirm_failed", utter_lang, code=exc.code)
+                    reply = render_reply("confirm_failed", utter_lang)
                     scan = await enforce_dlp(reply, user_ctx, self.container.store, session_id)
                     return VoiceTurnOutput(
                         turn_id=turn_id,
@@ -133,7 +193,12 @@ class MockLiveVoiceProvider:
                     self._active_proposal_by_session.pop(session_id, None)
                     brief_id = action_res.get("brief_id")
                     reply = (
-                        render_reply("done_brief", utter_lang, brief_id=brief_id)
+                        render_reply(
+                            "done_brief",
+                            utter_lang,
+                            brief_id=brief_id,
+                            target=active_prop.get("payload", {}).get("stage_target_version") or "upgrade",
+                        )
                         if brief_id
                         else render_reply("done_generic", utter_lang)
                     )
@@ -250,7 +315,7 @@ class MockLiveVoiceProvider:
             owner_res = await toolkit.find_code_owner(entities["connector"])
             tool_calls += 1
             owner_handle = owner_res["primary_owner"]
-            readback = f"{entities['product']} ke liye pre-scoped RFE {owner_handle} ko file karun?"
+            readback = f"{entities['product']} ke liye {owner_handle} ko RFE file karun?"
             prop = await toolkit.propose_action(
                 action_type="create_rfe_ticket",
                 tenant_id=active_tenant_id,
@@ -275,7 +340,13 @@ class MockLiveVoiceProvider:
                     },
                     "proposal_view": prop,
                 }
-            reply = render_reply("unverified", lang, owner=owner_handle)
+            reply = render_reply(
+                "unverified",
+                lang,
+                owner=owner_handle,
+                product=entities["product"],
+                auth=entities.get("auth_mode") or "yeh auth mode",
+            )
             resolved_onsite = False
         else:
             req_ver = cap_res.get("latest_supported_version")
@@ -301,8 +372,8 @@ class MockLiveVoiceProvider:
             )
             if needs_upgrade:
                 readback = (
-                    f"Stage {entities['connector']} {req_ver} on {tenant_name}-Staging "
-                    f"+ email compatibility brief?"
+                    f"{tenant_name}-Staging par {entities['connector']} {req_ver} "
+                    f"stage karke brief bhej dun?"
                 )
                 brief_payload = {
                     "tenant_id": active_tenant_id,
@@ -314,6 +385,7 @@ class MockLiveVoiceProvider:
                         f"{tenant_name} is currently running {installed_ver}; stage {req_ver} before cutover.",
                     ],
                     "stage_target_version": req_ver,
+                    "citations_for_brief": list(citations),
                 }
                 prop = await toolkit.propose_action(
                     action_type="send_compat_brief",
@@ -323,13 +395,16 @@ class MockLiveVoiceProvider:
                 )
                 tool_calls += 1
                 if prop.get("ok"):
-                    proposal_view = prop
+                    proposal_view = {
+                        **prop,
+                        "preview": brief_preview("send_compat_brief", brief_payload, citations),
+                    }
                     self._active_proposal_by_session[session_id] = {
                         "action_id": prop["action_id"],
                         "action_type": "send_compat_brief",
                         "payload": brief_payload,
                         "citations": citations,
-                        "proposal_view": prop,
+                        "proposal_view": proposal_view,
                     }
                 reply = render_reply(
                     "needs_upgrade",
@@ -396,3 +471,53 @@ class MockLiveVoiceProvider:
                 proposal_ctx=active,
             )
         return {"ok": False, "status": res["status"], "action_id": action_id}
+
+    async def begin_brief_edit(
+        self, *, session_id: str, user_ctx: UserContext, action_id: str
+    ) -> dict[str, Any]:
+        """Hold the pending client brief while the engineer edits it."""
+        held = await self.container.confirmation_gate.begin_brief_edit(
+            action_id=action_id, session_id=session_id, user_ctx=user_ctx
+        )
+        active = self._active_proposal_by_session.pop(session_id, None)
+        citations = active.get("citations", []) if active else []
+        self._held_citations[action_id] = citations
+        return {
+            "action_id": action_id,
+            "preview": brief_preview("send_compat_brief", held["payload"], citations),
+        }
+
+    async def finish_brief_edit(
+        self,
+        *,
+        session_id: str,
+        user_ctx: UserContext,
+        action_id: str,
+        summary_points: list[str] | None,
+    ) -> dict[str, Any]:
+        """File a fresh proposal for the edited (or unchanged) brief."""
+        record = await self.container.confirmation_gate.finish_brief_edit(
+            action_id=action_id,
+            session_id=session_id,
+            user_ctx=user_ctx,
+            summary_points=summary_points,
+        )
+        citations = self._held_citations.pop(action_id, [])
+        payload = record["payload_json"]
+        view = {
+            "action_id": record["action_id"],
+            "action_type": record["action_type"],
+            "readback_text": record["readback_text"],
+            "expires_at": record["expires_at"],
+            "preview": brief_preview("send_compat_brief", payload, citations),
+            "edited": record["edited"],
+            "redacted": record["redacted"],
+        }
+        self._active_proposal_by_session[session_id] = {
+            "action_id": record["action_id"],
+            "action_type": "send_compat_brief",
+            "payload": payload,
+            "citations": citations,
+            "proposal_view": view,
+        }
+        return view

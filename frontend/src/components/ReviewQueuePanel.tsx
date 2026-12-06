@@ -26,7 +26,7 @@ export function ReviewQueuePanel({
           Review queue
         </h2>
         <p className="mt-0.5 text-xs text-fg-muted">
-          Field notes and code changes are not trusted until a security lead approves them.
+          Sutra won&apos;t use field notes or PR changes until a security lead approves them.
           {canApprove ? " You can approve." : ""}
         </p>
       </div>

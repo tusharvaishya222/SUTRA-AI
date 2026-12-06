@@ -72,6 +72,10 @@ def _ev(**kw):
     return SimpleNamespace(**base)
 
 
+# Minimal gate for bridge-only tests: no client brief is ever on hold for editing.
+_NO_HELD_BRIEF = SimpleNamespace(held_brief_id=lambda _session_id: None)
+
+
 def _say(text: str):
     return _ev(output_transcription=SimpleNamespace(text=text, finished=True))
 
@@ -375,6 +379,7 @@ async def test_close_is_bounded_when_live_stream_swallows_cancel(monkeypatch) ->
     container = SimpleNamespace(
         voice_provider=StubbornProvider(),
         settings=SimpleNamespace(max_voice_session_sec=3600),
+        confirmation_gate=_NO_HELD_BRIEF,
     )
     bridge = lb.LiveVoiceBridge(
         container=container,
@@ -430,7 +435,11 @@ def _bare_bridge(monkeypatch) -> tuple[live_bridge.LiveVoiceBridge, _RecordingWS
     monkeypatch.setattr(live_bridge.LiveVoiceBridge, "_finish_turn_metrics", no_metrics)
     ws = _RecordingWS()
     bridge = live_bridge.LiveVoiceBridge(
-        container=SimpleNamespace(settings=SimpleNamespace(max_voice_session_sec=60), store=None),
+        container=SimpleNamespace(
+            settings=SimpleNamespace(max_voice_session_sec=60),
+            store=None,
+            confirmation_gate=_NO_HELD_BRIEF,
+        ),
         websocket=ws,
         session_id="answer-once",
         user_ctx=UserContext(user_id="u1", role="support_engineer"),
@@ -573,6 +582,25 @@ async def test_speech_without_agent_playback_is_not_a_barge_in(monkeypatch) -> N
 
 
 @pytest.mark.integration
+async def test_short_new_question_closes_the_pending_card(live_app) -> None:
+    """A new question, even a short one, drops the pending action so its card closes."""
+    make, mock_client = live_app
+    app, fake = make()
+    with TestClient(app) as client, client.websocket_connect(_url("live-newq")) as ws:
+        ws.receive_json()
+        ws.send_json({"type": "text.utterance", "text": "PG 16 scram-sha-256 chalega?"})
+        _recv_until(ws, lambda d: d["type"] == "action.proposal")
+        ws.send_json({"type": "text.utterance", "text": "AcmeBank pe chalega?"})
+        voided, _ = _recv_until(ws, lambda d: d["type"] == "action.result")
+        assert voided["ok"] is False and voided["status"] == "superseded"
+        ws.send_json({"type": "text.utterance", "text": "SIMULATE_SPOKEN_HINDI_YES"})
+        _recv_until(ws, lambda d: d.get("speaker") == "user")
+    assert all(r["ok"] is False for r in fake.log)
+    state = (await mock_client.get("/inspection/state")).json()
+    assert state["staged_packs_count"] == 0 and state["sent_briefs_count"] == 0
+
+
+@pytest.mark.integration
 async def test_ruko_button_voids_pending_proposal_and_haan_cannot_execute(live_app) -> None:
     make, mock_client = live_app
     app, fake = make()
@@ -635,3 +663,140 @@ async def test_user_activity_keeps_the_live_session_open(monkeypatch) -> None:
     assert [e.get("reason") for e in ws.json if e.get("type") == "session.degraded"] == [
         "idle_timeout"
     ]
+
+
+@pytest.mark.integration
+async def test_speech_before_a_tool_result_is_held_back(monkeypatch) -> None:
+    """Live AcmeBank step (rev 00016): Gemini repeated a lookup and said "Still waiting on
+    that result." before the result came back. Only the real answer may reach the caller."""
+    bridge, ws = _bare_bridge(monkeypatch)
+    await bridge.push_text("PG 16 scram-sha-256 rotation AcmeBank pe chalega?")
+    for ev in (
+        _tool_call("c1", "capability_lookup"),
+        _tool_call("c2", "tenant_pack_check"),
+        _ev(turn_complete=True),
+        _tool_result("c1", "capability_lookup"),
+        _tool_result("c2", "tenant_pack_check"),
+        _tool_call("c3", "capability_lookup"),
+        _audio(),
+        _say("Still waiting on that result."),
+        _ev(turn_complete=True),
+        _tool_result("c3", "capability_lookup"),
+        _audio(),
+        _say("Haan, AcmeBank v3.9 par hai, chalega."),
+        _ev(turn_complete=True),
+    ):
+        await bridge.handle_event(ev)
+    assert ws.audio_frames == 1
+    assert ws.agent_lines() == ["Haan, AcmeBank v3.9 par hai, chalega."]
+
+
+@pytest.mark.integration
+async def test_a_lost_tool_result_cannot_mute_the_session(monkeypatch) -> None:
+    bridge, ws = _bare_bridge(monkeypatch)
+    monkeypatch.setattr(live_bridge, "TOOL_SPEECH_HOLD_SEC", 0.0)
+    await bridge.push_text("PG 16 chalega?")
+    await bridge.handle_event(_tool_call("c1", "capability_lookup"))  # response never arrives
+    await bridge.handle_event(_audio())
+    await bridge.handle_event(_say("Haan, v3.9 pe chalega."))
+    assert ws.audio_frames == 1
+    assert ws.agent_lines() == ["Haan, v3.9 pe chalega."]
+
+
+class _NoteQueue:
+    def __init__(self) -> None:
+        self.texts: list[str] = []
+
+    def send_content(self, content) -> None:
+        self.texts.append(content.parts[0].text)
+
+    def close(self) -> None:
+        pass
+
+
+@pytest.mark.integration
+async def test_model_silent_after_tool_results_is_nudged_once(monkeypatch) -> None:
+    bridge, _ws = _bare_bridge(monkeypatch)
+    monkeypatch.setattr(live_bridge, "STALL_NUDGE_SEC", 0.0)
+    bridge.queue = _NoteQueue()
+    await bridge.push_text("PG 16 scram-sha-256 rotation AcmeBank pe chalega?")
+    for ev in (
+        _tool_call("c1", "capability_lookup"),
+        _ev(turn_complete=True),
+        _tool_result("c1", "capability_lookup"),
+    ):
+        await bridge.handle_event(ev)
+    await bridge._maybe_nudge()
+    await bridge._maybe_nudge()
+    notes = [t for t in bridge.queue.texts if "Answer the user's last question" in t]
+    assert len(notes) == 1
+    assert "Hinglish" in notes[0]
+
+
+@pytest.mark.integration
+async def test_model_that_answers_after_tool_results_is_not_nudged(monkeypatch) -> None:
+    bridge, _ws = _bare_bridge(monkeypatch)
+    monkeypatch.setattr(live_bridge, "STALL_NUDGE_SEC", 0.0)
+    bridge.queue = _NoteQueue()
+    await bridge.push_text("PG 16 chalega?")
+    for ev in (
+        _tool_call("c1", "capability_lookup"),
+        _ev(turn_complete=True),
+        _tool_result("c1", "capability_lookup"),
+        _audio(),
+        _say("Haan, v3.9 pe chalega."),
+        _ev(turn_complete=True),
+    ):
+        await bridge.handle_event(ev)
+    await bridge._maybe_nudge()
+    assert not [t for t in bridge.queue.texts if "Answer the user's last question" in t]
+
+
+def _unverified_result(cid: str):
+    fr = SimpleNamespace(id=cid, name="capability_lookup", response={"status": "unverified"})
+    return _ev(content=SimpleNamespace(parts=[SimpleNamespace(function_response=fr)]))
+
+
+@pytest.mark.integration
+async def test_rfe_offered_out_loud_without_a_card_is_filed_after_one_note(monkeypatch) -> None:
+    """Live CockroachDB step (rev 00017): Gemini said "Code owner ko RFE file karun?" but
+    never called propose_action, so there was no card to approve."""
+    bridge, _ws = _bare_bridge(monkeypatch)
+    monkeypatch.setattr(live_bridge, "RFE_NUDGE_SEC", 0.0)
+    bridge.queue = _NoteQueue()
+    await bridge.push_text("CockroachDB 24 kerberos_fips rotation FinBank pe milega?")
+    for ev in (
+        _tool_call("c1", "capability_lookup"),
+        _ev(turn_complete=True),
+        _unverified_result("c1"),
+        _audio(),
+        _say("Na code hai na release note. Code owner ko RFE file karun?"),
+        _ev(turn_complete=True),
+    ):
+        await bridge.handle_event(ev)
+    await bridge._maybe_nudge()
+    await bridge._maybe_nudge()
+    notes = [t for t in bridge.queue.texts if "create_rfe_ticket" in t]
+    assert len(notes) == 1
+
+
+@pytest.mark.integration
+async def test_rfe_filed_with_propose_action_gets_no_note(monkeypatch) -> None:
+    bridge, _ws = _bare_bridge(monkeypatch)
+    monkeypatch.setattr(live_bridge, "RFE_NUDGE_SEC", 0.0)
+    bridge.queue = _NoteQueue()
+    await bridge.push_text("CockroachDB 24 kerberos_fips rotation FinBank pe milega?")
+    for ev in (
+        _tool_call("c1", "capability_lookup"),
+        _ev(turn_complete=True),
+        _unverified_result("c1"),
+        _tool_call("c2", "propose_action"),
+        _ev(turn_complete=True),
+        _tool_result("c2", "propose_action"),
+        _audio(),
+        _say("Code owner ko RFE file karun?"),
+        _ev(turn_complete=True),
+    ):
+        await bridge.handle_event(ev)
+    await bridge._maybe_nudge()
+    assert not [t for t in bridge.queue.texts if "create_rfe_ticket" in t]

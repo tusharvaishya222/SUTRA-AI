@@ -1,0 +1,127 @@
+<#
+.SYNOPSIS
+  Run the Sutra demo-video runner against the hosted app.
+
+.DESCRIPTION
+  Opens Chrome full-screen on the live app and runs the whole demo in about 2 minutes,
+  without waiting for any key. At each voice step the line to say appears on your phone; if
+  the mic hasn't picked it up within a few seconds, the runner types it and carries on.
+
+  The lines to say are NOT drawn on the recorded desktop. They appear on a prompter page on
+  your Android phone, opened over USB with `adb reverse` (USB debugging on). The phone only
+  shows what to say and when; it has no buttons. The desktop shows short viewer captions
+  (-NoCaptions hides them too).
+
+  The runner starts and stops the Game Bar recording itself (Win+Alt+R) after a 5-second
+  countdown on the phone. Use -ManualRecord to press Win+Alt+R yourself instead.
+
+  Before you start:
+    1. Put on headphones, so Sutra's voice doesn't loop back into the mic.
+    2. Xbox Game Bar (Win+G) > Capture settings: turn on "Capture audio" for "All" (system + mic).
+    3. Plug in the phone with USB debugging on (adb devices shows it).
+  Then run this script and watch the phone. The video is saved in Videos\Captures.
+
+.PARAMETER Url
+  Base URL of the hosted app. If omitted, it is looked up with gcloud (never stored in the repo).
+
+.PARAMETER TypeInputs
+  Dry run: the runner types every line itself and never waits for keys or the mic.
+
+.PARAMETER Windowed
+  Use a 1366x860 window instead of full screen.
+
+.PARAMETER NoCaptions
+  Mic mode: draw nothing over the app on the desktop (no viewer captions either).
+
+.PARAMETER ManualRecord
+  Don't send Win+Alt+R; start and stop the recording yourself.
+
+.PARAMETER PrompterPort
+  Port for the phone prompter page (default 8765).
+
+.EXAMPLE
+  powershell -ExecutionPolicy Bypass -File scripts/record-demo.ps1
+.EXAMPLE
+  powershell -ExecutionPolicy Bypass -File scripts/record-demo.ps1 -TypeInputs -Windowed
+#>
+param(
+  [string]$Url,
+  [switch]$TypeInputs,
+  [switch]$Windowed,
+  [switch]$NoCaptions,
+  [switch]$ManualRecord,
+  [int]$PrompterPort = 8765
+)
+
+$ErrorActionPreference = "Stop"
+$repo = Split-Path -Parent $PSScriptRoot
+
+if (-not $Url) {
+  $Url = (gcloud run services describe sutra-live --region us-central1 --project bwgemini-516403 --format "value(status.url)").Trim()
+  if (-not $Url) { throw "Could not find the sutra-live URL; pass -Url." }
+}
+$Url = $Url.TrimEnd("/")
+
+try {
+  $health = Invoke-RestMethod "$Url/api/health" -TimeoutSec 60
+  Write-Host "App is up ($($health.status))."
+} catch {
+  Write-Warning "Health check failed: $($_.Exception.Message). Continuing; the first page load may wake it up."
+}
+
+$env:DEMO_URL = $Url
+$env:DEMO_TYPE = if ($TypeInputs) { "1" } else { "0" }
+$env:DEMO_WINDOWED = if ($Windowed) { "1" } else { "0" }
+$env:DEMO_CAPTIONS = if ($NoCaptions) { "0" } else { "1" }
+$env:DEMO_PROMPTER_PORT = "$PrompterPort"
+$env:DEMO_AUTO_RECORD = if ($ManualRecord) { "0" } else { "1" }
+
+if (-not $TypeInputs) {
+  $prompterUrl = "http://localhost:$PrompterPort/"
+  $adb = Get-Command adb -ErrorAction SilentlyContinue
+  if (-not $adb) {
+    Write-Warning "adb not found on PATH. Install Android platform-tools, or open $prompterUrl on the phone some other way."
+  } else {
+    $devices = (adb devices) | Select-Object -Skip 1 | Where-Object { $_ -match "	device$" }
+    if (-not $devices) {
+      Write-Warning "No phone found by adb (check the cable and that USB debugging is allowed)."
+    } else {
+      adb reverse "tcp:$PrompterPort" "tcp:$PrompterPort" | Out-Null
+      Write-Host "Phone: forwarded $prompterUrl over USB."
+      # Open after the runner's server is up (it starts with the browser).
+      Start-Job -ScriptBlock {
+        param($u)
+        Start-Sleep -Seconds 8
+        adb shell am start -a android.intent.action.VIEW -d $u | Out-Null
+      } -ArgumentList $prompterUrl | Out-Null
+      # A loose cable drops the forward; keep re-applying it. The phone page reconnects itself.
+      $watchdog = Start-Job -ScriptBlock {
+        param($p)
+        while ($true) {
+          adb wait-for-device 2>$null
+          adb reverse "tcp:$p" "tcp:$p" 2>$null | Out-Null
+          Start-Sleep -Seconds 3
+        }
+      } -ArgumentList $PrompterPort
+    }
+  }
+  Write-Host ""
+  Write-Host "Headphones on. Game Bar audio capture set to All (system + mic)."
+  Write-Host "The prompter opens on your phone ($prompterUrl). Just watch it."
+  if ($ManualRecord) {
+    Write-Host "Press Win+Alt+R when the phone countdown ends, and again when it says Done."
+  } else {
+    Write-Host "Recording starts by itself after a 5-second countdown and stops at the end."
+  }
+  Write-Host "Say each line when the phone turns red. If the mic misses it, the runner types it."
+  Write-Host ""
+}
+
+Push-Location (Join-Path $repo "frontend")
+try {
+  npx playwright test -c playwright.demo.config.ts
+  exit $LASTEXITCODE
+} finally {
+  if ($watchdog) { Stop-Job $watchdog -ErrorAction SilentlyContinue; Remove-Job $watchdog -Force -ErrorAction SilentlyContinue }
+  Pop-Location
+}

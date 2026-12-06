@@ -58,6 +58,34 @@ def test_hindi_script_confirmation_lexicon(text: str, intent: str) -> None:
     assert classify_confirmation_utterance(text, confidence=0.95) == intent
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Haan.", "Ha", "Haa", "Han ji", "Ji", "Yes.", "Yeah", "Ok", "Okay", "Sure", "Theek hai",
+        "Thik hai", "Kar do", "Bhej do na", "Haan na", "Chalo", "Bilkul", "Accha, bhej do",
+        "Go ahead", "Done", "ओके", "बिल्कुल", "ہاں",
+    ],
+)
+def test_any_approving_reply_opens_the_gate(text: str) -> None:
+    assert classify_confirmation_utterance(text, confidence=0.95) == "CONFIRM"
+
+
+@pytest.mark.parametrize(
+    "text,intent",
+    [
+        ("Na", "CANCEL"),
+        ("Na, rehne do", "CANCEL"),
+        ("Nai", "CANCEL"),
+        ("Haan nahi", "CANCEL"),
+        ("Ok but pehle check karo", "AMBIGUOUS"),
+        ("Accha, AcmeBank pe chalega?", "AMBIGUOUS"),
+        ("v3.9 ya v4.0", "AMBIGUOUS"),
+    ],
+)
+def test_refusals_conditions_and_questions_still_hold_the_gate(text: str, intent: str) -> None:
+    assert classify_confirmation_utterance(text, confidence=0.95) == intent
+
+
 @pytest.fixture
 async def env(tmp_path: Path):
     db = tmp_path / "hindi.db"
@@ -127,5 +155,20 @@ async def test_one_haan_is_one_audited_action(env) -> None:
 async def test_two_products_ask_instead_of_guessing(env) -> None:
     container, _ = env
     t = await _turn(container, "s-amb", "MySQL 8 se PG 16 migrate karke rotation chalega?")
-    assert "guess nahi" in t.transcript_agent
+    assert "Kaunsa check karun" in t.transcript_agent
     assert t.proposal is None and not t.citations
+
+
+@pytest.mark.parametrize(
+    "text,new",
+    [
+        ("PG 16 scram-sha-256 rotation AcmeBank pe chalega?", True),
+        ("AcmeBank pe chalega?", True),
+        ("Ek minute", False),
+        ("Hmm", False),
+    ],
+)
+def test_new_question_is_told_apart_from_an_unclear_answer(text: str, new: bool) -> None:
+    from app.core.confirmation import is_new_request
+
+    assert is_new_request(text) is new

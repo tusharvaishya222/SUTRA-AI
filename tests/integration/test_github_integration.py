@@ -222,7 +222,7 @@ async def test_native_github_webhooks_repo_sync_and_naive_fallback(tmp_path: Pat
                         for e in events
                         if e.get("type") == "transcript.final" and e.get("speaker") == "agent"
                     ]
-                    assert any("verified nahi hai" in m for m in agent_msgs), (query, agent_msgs)
+                    assert any("confirm nahi kar sakta" in m for m in agent_msgs), (query, agent_msgs)
                     assert any(e.get("type") == "action.proposal" for e in events)
 
             with tc.websocket_connect("/ws/voice/barge-check?role=support_engineer") as ws:

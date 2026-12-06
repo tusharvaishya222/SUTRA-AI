@@ -34,7 +34,7 @@ describe("CapabilityMatrixTable", () => {
       />
     );
     expect(screen.getByTestId("matrix-provenance-footer")).toHaveTextContent(
-      /release manifest proof only/i
+      /You see release notes only/i
     );
 
     rerender(

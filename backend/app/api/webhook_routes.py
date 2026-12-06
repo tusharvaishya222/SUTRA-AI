@@ -65,6 +65,28 @@ def _read_local_doc_excerpt(container: SutraContainer, doc_path: str) -> str:
     return ""
 
 
+DEFAULT_WEBHOOK_SECRET = "dev-local-webhook-secret"
+
+
+def _check_signature(container: SutraContainer, raw_body: bytes, signature: str | None) -> None:
+    """Public deployments (hosted demo, gcp) only accept webhooks signed with a real secret."""
+    settings = container.settings
+    public = settings.sutra_env == "gcp" or settings.sutra_hosted
+    if public and settings.github_webhook_secret == DEFAULT_WEBHOOK_SECRET:
+        # The default secret is in the source code, so it proves nothing.
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="GitHub webhooks are not configured on this deployment",
+        )
+    if (public or signature is not None) and not _verify_signature(
+        raw_body, signature, settings.github_webhook_secret
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid GitHub webhook signature",
+        )
+
+
 async def _handle_github_webhook(
     *,
     request: Request,
@@ -73,16 +95,7 @@ async def _handle_github_webhook(
 ) -> dict[str, Any]:
     container: SutraContainer = request.app.state.container
     raw_body = await request.body()
-
-    if (
-        container.settings.sutra_env == "gcp" or x_hub_signature_256 is not None
-    ) and not _verify_signature(
-        raw_body, x_hub_signature_256, container.settings.github_webhook_secret
-    ):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid GitHub webhook signature",
-        )
+    _check_signature(container, raw_body, x_hub_signature_256)
 
     try:
         body: dict[str, Any] = json.loads(raw_body.decode("utf-8"))
@@ -91,7 +104,17 @@ async def _handle_github_webhook(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid JSON webhook payload",
         ) from exc
+    if not isinstance(body, dict):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid JSON webhook payload"
+        )
+    return await process_github_event(container, body, x_github_event)
 
+
+async def process_github_event(
+    container: SutraContainer, body: dict[str, Any], x_github_event: str | None
+) -> dict[str, Any]:
+    """Run Sutra's drift check on a (verified or role-checked) GitHub event body."""
     if x_github_event == "ping" or (
         "zen" in body and "pull_request" not in body and "pr_number" not in body
     ):

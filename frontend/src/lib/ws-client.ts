@@ -1,16 +1,29 @@
 import { getSessionToken, wsBaseUrl } from "./api-client";
-import type { Role } from "./types";
+import type { BriefPreview, Role } from "./types";
 
 export type VoiceServerEvent =
   | { type: "session.ready"; session_id: string; role: Role; tenant_id: string; voice_mode?: "gemini_live" | "text_engine" }
   | { type: "session.degraded"; fallback: "text"; reason: string }
   | { type: "transcript.final"; speaker: "user" | "agent"; turn_id: string; text: string; language?: string }
   | { type: "proof.citation"; turn_id: string; citations: string[]; provenance_dev: string[]; role_safe: boolean }
-  | { type: "action.proposal"; action_id: string; action_type: "stage_pack" | "send_compat_brief" | "create_rfe_ticket"; readback_text: string; expires_at: string }
+  | {
+      type: "action.proposal";
+      action_id: string;
+      action_type: "stage_pack" | "send_compat_brief" | "create_rfe_ticket";
+      readback_text: string;
+      expires_at: string;
+      preview?: BriefPreview | null;
+      edited?: boolean;
+      redacted?: boolean;
+    }
+  | { type: "action.editing"; action_id: string; preview: BriefPreview }
+  | { type: "action.edit_error"; action_id: string; error: string; message: string }
   | {
       type: "action.result";
       ok?: boolean;
       status?: string;
+      action_id?: string;
+      error?: string;
       brief_id?: string;
       brief_url?: string;
       ticket?: { ticket_id?: string };
@@ -118,5 +131,15 @@ export class SutraVoiceClient {
 
   confirmUi(actionId: string, decision: "confirm" | "cancel"): void {
     this.sendJson({ type: "action.confirm_ui", action_id: actionId, decision });
+  }
+
+  /** Hold a client brief on the server so it can't be sent while it is being edited. */
+  startBriefEdit(actionId: string): void {
+    this.sendJson({ type: "action.edit_start", action_id: actionId });
+  }
+
+  /** Re-propose the held brief with edited points, or unchanged when points is null. */
+  saveBriefEdit(actionId: string, summaryPoints: string[] | null): void {
+    this.sendJson({ type: "action.edit_save", action_id: actionId, summary_points: summaryPoints });
   }
 }

@@ -142,7 +142,7 @@ export function CapabilityMatrixTable({
           </div>
         ) : (
           <p className="text-fg-muted">
-            Source file paths are hidden for your role; you get release manifest proof only.
+            File paths are hidden for your role. You see release notes only.
           </p>
         )}
       </div>

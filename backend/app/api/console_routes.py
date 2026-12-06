@@ -8,8 +8,10 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel
 
+from app.agent.github_repo_sync import validate_github_repo_url
 from app.agent.knowledge_builder import DailyLLMBudgetExceededError
 from app.agent.real_prs import find_by_sha, load_labelled_prs, summarize, verdict
+from app.api.webhook_routes import process_github_event
 from app.core.acl import (
     assert_permission,
     project_capability_record,
@@ -20,6 +22,9 @@ from app.core.container import SutraContainer
 from app.core.telemetry import summarize_hud_metrics
 
 router = APIRouter(prefix="/api/console", tags=["console"])
+
+
+PINNED_REPO = "openbao/openbao"
 
 
 class SyncRepoRequest(BaseModel):
@@ -41,7 +46,8 @@ async def get_repo_status(
     status_data = container.repo_sync.get_status(
         include_local_path=user_ctx.can_view_code_provenance
     )
-    return {"role": user_ctx.role, **status_data}
+    # The hosted demo is shared by every reviewer, so it stays on openbao/openbao.
+    return {"role": user_ctx.role, "pinned": container.settings.sutra_hosted, **status_data}
 
 
 @router.post("/sync-repo")
@@ -52,6 +58,19 @@ async def sync_github_repo(
 ) -> dict[str, Any]:
     assert_permission(user_ctx, "sync_repo")
     container = _container(request)
+    if container.settings.sutra_hosted:
+        try:
+            slug, _ = validate_github_repo_url(body.repo_url)
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+        if slug.lower() != PINNED_REPO:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=(
+                    "This shared demo is pinned to openbao/openbao. "
+                    "Run Sutra locally to sync another repository."
+                ),
+            )
     try:
         synced = await container.repo_sync.sync_repo(
             repo_url=body.repo_url,
@@ -301,3 +320,52 @@ async def get_metrics_hud(
         pending_reviews=len(await container.store.list_review_items(status="pending")),
     )
     return {"role": user_ctx.role, **summary}
+
+
+class SampleWebhookRequest(BaseModel):
+    pr_number: int
+    title: str = ""
+    diff_text: str
+    doc_excerpt: str = ""
+
+
+@router.post("/sample-webhook")
+async def send_sample_webhook(
+    body: SampleWebhookRequest,
+    request: Request,
+    user_ctx: Annotated[UserContext, Depends(get_current_user)],
+) -> dict[str, Any]:
+    """The console's "Send a sample webhook" button: a made-up merged PR, role-checked.
+
+    It runs the same drift check as a real GitHub webhook, on the synced repository, without
+    fetching anything from GitHub (the diff comes from the request) and without signatures,
+    because the caller is an authenticated console user, not GitHub.
+    """
+    assert_permission(user_ctx, "sync_repo")
+    container = _container(request)
+    if len(body.diff_text) > 20_000:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Diff too large")
+    event = {
+        "action": "closed",
+        "number": body.pr_number,
+        "pull_request": {
+            "number": body.pr_number,
+            "merged": True,
+            "merge_commit_sha": f"sample-{body.pr_number}",
+            "title": body.title,
+        },
+        "repository": {"full_name": container.repo_sync.repo_slug},
+        "diff_text": body.diff_text,
+        "doc_excerpt": body.doc_excerpt,
+    }
+    result = await process_github_event(container, event, "pull_request")
+    await container.store.append_audit_log(
+        {
+            "session_id": "console",
+            "user_id": user_ctx.user_id,
+            "user_role": user_ctx.role,
+            "event_type": "sample_webhook_sent",
+            "details_json": {"pr_number": body.pr_number},
+        }
+    )
+    return {"role": user_ctx.role, **result}

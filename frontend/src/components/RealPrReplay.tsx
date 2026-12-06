@@ -12,9 +12,9 @@ interface RealPrReplayProps {
 
 const VERDICT_TEXT: Record<ReplayVerdict, { label: string; good: boolean }> = {
   caught: { label: "Sutra caught it", good: true },
-  correctly_clear: { label: "Sutra correctly found no drift", good: true },
+  correctly_clear: { label: "No drift, and Sutra agrees", good: true },
   missed: { label: "Sutra missed it", good: false },
-  false_alarm: { label: "False alarm: Sutra flagged drift the reviewer didn't", good: false },
+  false_alarm: { label: "False alarm: Sutra flagged drift the label doesn't", good: false },
 };
 
 const CATEGORY_TEXT: Record<string, string> = {
@@ -69,8 +69,8 @@ export function RealPrReplay({ prs, detector, onReplay }: RealPrReplayProps) {
         Re-check a real merged OpenBao PR
       </label>
       <p className="mt-0.5 text-xs text-fg-muted">
-        {prs.length} merged openbao/openbao PRs, each labelled by a person from the git history.
-        Sutra runs its drift check on the stored diff. Read-only: nothing is posted to GitHub.
+        {prs.length} real merged openbao/openbao PRs, each labelled by a person from the git
+        history. Sutra checks the saved diff. Nothing is posted to GitHub.
       </p>
       <div className="mt-2 flex flex-col gap-2 sm:flex-row">
         <select
@@ -121,7 +121,7 @@ export function RealPrReplay({ prs, detector, onReplay }: RealPrReplayProps) {
             Merged {pr.merged} · <span className="font-mono">{pr.short_sha}</span>
           </p>
           <p>
-            <span className="text-fg-muted">Reviewer&apos;s label: </span>
+            <span className="text-fg-muted">Human label: </span>
             {pr.expected_drift ? "Docs drifted" : "No drift"}
             {CATEGORY_TEXT[pr.category] ? ` (${CATEGORY_TEXT[pr.category]})` : ""}. {pr.evidence}
           </p>

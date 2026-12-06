@@ -18,40 +18,40 @@ export const FINBANK_SCRIPT: ScriptStep[] = [
     title: "Ask if rotation will work",
     say: "PG 16 md5_tls rotation chalega?",
     meaning: "Will password rotation work on PostgreSQL 16 with MD5 over TLS?",
-    expect: "Sutra says yes: MD5 over TLS works on FinBank's v3.8, and lists its sources.",
+    expect: "Yes: MD5 over TLS works on FinBank's v3.8. The sources are listed under the answer.",
   },
   {
     id: "correct",
-    title: "Interrupt and correct it",
+    title: "Cut in and correct it",
     say: "Ruko—auth scram-sha-256 hai!",
     meaning: "Stop, they actually use SCRAM-SHA-256.",
     expect:
-      "Sutra stops mid-sentence and re-checks. SCRAM needs connector v3.9, FinBank runs v3.8, and it offers to stage the upgrade.",
+      "Sutra stops and checks again. SCRAM needs connector v3.9 and FinBank runs v3.8, so it offers the upgrade and shows the client brief. You can edit the brief before saying yes.",
     isBargeIn: true,
   },
   {
     id: "approve",
-    title: "Say yes to the action",
+    title: "Say yes",
     say: "Haan bhej do",
     meaning: "Yes, send it.",
     expect:
-      "v3.9 is staged on FinBank's staging system and a client brief is emailed. A link to the brief appears.",
-    alternative: { say: "Nahi", label: "Or say “Nahi” (no): nothing is staged or sent." },
+      "v3.9 goes onto FinBank's staging system and the brief is emailed. A link to it appears.",
+    alternative: { say: "Nahi", label: "Or say “Nahi” (no). Nothing is staged or sent." },
   },
   {
     id: "unknown",
-    title: "Ask something it can't verify",
+    title: "Ask about something unverified",
     say: "CockroachDB 24 kerberos_fips rotation FinBank pe milega?",
     meaning: "Can FinBank get Kerberos FIPS rotation on CockroachDB 24?",
     expect:
-      "Sutra says it can't confirm this instead of guessing, and offers to raise it with the code owner.",
+      "No connector code, release note or approved field note covers Kerberos FIPS rotation on CockroachDB 24, so Sutra won't say yes or no. It names the code owner and offers to file an RFE.",
   },
   {
     id: "note",
-    title: "Teach it a fix from the field",
+    title: "Save a field note",
     say: "Field note: FinBank PG 16 TLS verify-full requires ca_bundle_pem flag.",
     meaning: "Save a workaround learned on site.",
-    expect: "Saved for review. A security lead approves it under What Sutra knows.",
+    expect: "It waits for a security lead to approve it under What Sutra knows. Until then Sutra doesn't use it.",
   },
 ];
 
@@ -96,7 +96,7 @@ export function GuidedScript({ done, onRun }: GuidedScriptProps) {
           Try these, in order
         </h2>
         <p className="mt-0.5 text-xs text-fg-muted">
-          Say the line, or tap it to send it as text.
+          Say each line, or tap it.
         </p>
       </div>
       <ol>
@@ -152,7 +152,7 @@ export function GuidedScript({ done, onRun }: GuidedScriptProps) {
       </ol>
       <p className="border-t border-line px-4 py-3 text-xs text-fg-muted">
         Then switch <strong className="font-medium text-fg">Viewing as</strong> to Core developer and
-        ask again: answers now include the source file and line.
+        ask again. The answer now shows the source file and line.
       </p>
     </section>
   );

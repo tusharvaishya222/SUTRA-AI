@@ -4,15 +4,15 @@ import { ArrowRight } from "lucide-react";
 const STEPS = [
   {
     title: "Ask out loud",
-    body: "In Hindi, English or a mix of both. Interrupt whenever you like, just as you would a colleague.",
+    body: "In Hindi, English or a mix. Cut in any time.",
   },
   {
-    title: "Get an answer with sources",
-    body: "Sutra checks the source code, release notes, open Jira caveats and what this customer has deployed, then cites where the answer came from.",
+    title: "Answers come with sources",
+    body: "Sutra checks the code, release notes, open Jira tickets and the customer's installed version, and lists what it used.",
   },
   {
-    title: "Nothing changes until you say yes",
-    body: "When Sutra wants to stage a fix or email a brief, it reads the action back and waits for “Haan” (yes).",
+    title: "Nothing happens until you say yes",
+    body: "Before it stages an upgrade or emails a customer, Sutra reads the action back and waits for a yes.",
   },
 ];
 
@@ -31,12 +31,11 @@ export default function HomePage() {
       <main className="mx-auto max-w-5xl px-4 py-10 sm:py-16">
         <div className="max-w-3xl space-y-4">
           <h1 className="text-3xl font-semibold leading-tight tracking-tight sm:text-4xl">
-            Ask what the product really supports, and get an answer from the code
+            Ask what the product supports. Get the answer from the code.
           </h1>
           <p className="text-base leading-relaxed text-fg-muted sm:text-lg">
-            Docs fall behind releases. When a support or field engineer is on a customer call,
-            they can&apos;t read the source, so they escalate and wait. Sutra answers by voice
-            instead, from the code itself.
+            Docs fall behind releases. Engineers on customer calls can&apos;t read the source, so
+            they escalate and wait. Sutra answers by voice, from the code.
           </p>
         </div>
 
@@ -49,11 +48,10 @@ export default function HomePage() {
           </p>
           <p className="mt-2 text-lg leading-snug sm:text-xl">
             You&apos;re a support engineer on a call with <strong className="font-semibold">FinBank</strong>.
-            They run PostgreSQL 16 and want to know if automatic password rotation will work.
+            They run PostgreSQL 16 and ask if password rotation will work.
           </p>
           <p className="mt-2 text-sm text-fg-muted">
-            The next screen walks you through it step by step. A microphone helps but isn&apos;t
-            required; every step can be tapped.
+            The next screen has the lines to say. No mic? Tap each line instead.
           </p>
           <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-center">
             <Link
@@ -83,7 +81,7 @@ export default function HomePage() {
         </ol>
 
         <p className="mt-10 max-w-3xl text-xs leading-relaxed text-fg-subtle">
-          Prototype. Source files, line numbers and code owners come from the real{" "}
+          Prototype. Source files, line numbers and code owners are real, from{" "}
           <a
             href="https://github.com/openbao/openbao"
             className="underline hover:text-fg"
@@ -91,10 +89,9 @@ export default function HomePage() {
             rel="noreferrer"
           >
             openbao/openbao
-          </a>{" "}
-          repository. FinBank and the other customers, their connector versions, the Jira
-          tickets, the staging portal and the mailer are made up for the demo, so nothing you do
-          here reaches a real system.
+          </a>
+          . The customers, their versions, the Jira tickets, the staging system and the mailer are
+          made up, so nothing here reaches a real system.
         </p>
       </main>
     </div>

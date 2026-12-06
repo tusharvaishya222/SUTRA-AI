@@ -46,7 +46,7 @@ export function DriftAlertsPanel({
             Docs that disagree with the code
           </h2>
           <p className="mt-0.5 text-xs text-fg-muted">
-            Checked automatically on every merged pull request to openbao/openbao.
+            Checked on every merged openbao/openbao pull request.
           </p>
         </div>
       </div>
@@ -56,8 +56,8 @@ export function DriftAlertsPanel({
       <div className="p-4">
         {forbidden ? (
           <p data-testid="drift-forbidden-banner" className="text-sm text-fg-muted">
-            Hidden for your role. L2 support, core developers and security leads can see drift
-            alerts; switch <strong className="font-medium text-fg">Viewing as</strong> to try it.
+            Hidden for your role. Switch <strong className="font-medium text-fg">Viewing as</strong>{" "}
+            to L2 support, Core developer or Security lead to see these.
           </p>
         ) : items.length === 0 ? (
           <p className="text-sm text-fg-muted">No drift found. The docs match the code.</p>

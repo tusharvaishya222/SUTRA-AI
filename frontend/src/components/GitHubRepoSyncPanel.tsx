@@ -23,6 +23,7 @@ export function GitHubRepoSyncPanel({
     status?.repo_url ?? "https://github.com/openbao/openbao.git"
   );
   const canSync = role === "core_dev" || role === "security_lead";
+  const pinned = status?.pinned === true;
 
   return (
     <section
@@ -52,18 +53,27 @@ export function GitHubRepoSyncPanel({
                 type="url"
                 aria-label="GitHub Repository URL"
                 data-testid="github-repo-url-input"
-                value={repoUrl}
+                value={pinned ? (status?.repo_url ?? repoUrl) : repoUrl}
+                readOnly={pinned}
                 onChange={(e) => setRepoUrl(e.target.value)}
                 placeholder="https://github.com/owner/repo"
-                className="w-full min-w-0 rounded border border-line-strong bg-surface px-2.5 py-1.5 font-mono text-xs focus:border-accent focus:outline-none"
+                className={`w-full min-w-0 rounded border border-line-strong px-2.5 py-1.5 font-mono text-xs focus:border-accent focus:outline-none ${
+                  pinned ? "bg-sunken text-fg-muted" : "bg-surface"
+                }`}
               />
             </label>
+            {pinned && (
+              <p data-testid="repo-pinned-note" className="text-xs text-fg-muted">
+                This shared demo stays on openbao/openbao. Run Sutra locally to sync another
+                repository.
+              </p>
+            )}
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
                 data-testid="sync-repo-btn"
                 disabled={syncing}
-                onClick={() => void onSyncRepo(repoUrl, "main")}
+                onClick={() => void onSyncRepo(pinned ? (status?.repo_url ?? repoUrl) : repoUrl, "main")}
                 className="inline-flex items-center gap-1.5 rounded bg-accent px-3 py-1.5 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${syncing ? "animate-spin" : ""}`} aria-hidden />
@@ -77,13 +87,13 @@ export function GitHubRepoSyncPanel({
                 }
                 className="rounded border border-line-strong px-3 py-1.5 text-sm hover:bg-sunken"
               >
-                Send a sample webhook (made-up diff)
+                Test with a made-up PR
               </button>
             </div>
           </>
         ) : (
           <p data-testid="repo-sync-locked-banner" className="text-fg-muted">
-            Only core developers and security leads can re-sync the repository or send webhooks.
+            Only core developers and security leads can re-sync or test webhooks.
           </p>
         )}
 
