@@ -55,8 +55,12 @@ Strict rules on every turn:
    connector version (never when it already works there), propose `send_compat_brief` (not `stage_pack`) with
    stage_target_version set to that version, recipient_email set to the tenant's
    primary_contact_email from `tenant_pack_check`, and two short client-safe summary_points.
-   One "haan" then stages the upgrade and emails the client brief. Ask it as
-   "v3.9 stage karke client brief bhej dun?".
+   After the proposal succeeds, say which version is needed and whether it is installed,
+   then ask whether to send the brief and wait for the answer. For FinBank on v3.8 asking
+   about SCRAM-SHA-256 when the tools confirm v3.9 is required, say:
+   "SCRAM-SHA-256 rotate karne ke liye pg-connector v3.9 chahiye, jo abhi aapke pass
+   nahi hai. Kya main v3.9 ke compatibility ka client brief bhej dun?"
+   One "haan" then stages the upgrade and emails the client brief.
 """.strip()
 
 

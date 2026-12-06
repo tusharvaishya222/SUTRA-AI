@@ -413,6 +413,20 @@ test.describe.configure({ mode: "serial" });
 test("Sutra demo", async ({ page: p, context }) => {
   page = p;
   const hasEngineProof = hasAgentEngineProof();
+  let liveAudioFrames = 0;
+  let audioPlaybackEndsAt = 0;
+  page.on("websocket", (socket) => {
+    if (!new URL(socket.url()).pathname.startsWith("/ws/voice/")) return;
+    socket.on("framereceived", ({ payload }) => {
+      if (Buffer.isBuffer(payload)) {
+        liveAudioFrames += 1;
+        // Live sends PCM16 at 24 kHz, sometimes faster than Chrome can play it.
+        audioPlaybackEndsAt = Math.max(Date.now(), audioPlaybackEndsAt) + payload.length / 48;
+      } else if (/"type"\s*:\s*"agent\.barge_in"/.test(payload)) {
+        audioPlaybackEndsAt = 0;
+      }
+    });
+  });
   if (!TYPE_ALL) {
     // The recording must not show the lines to say: hide the app's "Try these" script panel
     // (the phone prompter replaces it) and let the call use the full width.
@@ -495,13 +509,21 @@ test("Sutra demo", async ({ page: p, context }) => {
   await expect(page.getByTestId("ttfa-badge")).toBeVisible();
   const firstProof = page.getByTestId("proof-pill").first();
   await waitUntil(() => firstProof.isVisible(), 1000);
+  const audioBeforeCorrection = liveAudioFrames;
+  const hasScramReadback = async () => {
+    const answer = (await answersSinceLastUser()).join(" ");
+    return liveAudioFrames > audioBeforeCorrection &&
+      /scram[-\s]sha[-\s]256/i.test(answer) && /v?3\.9/i.test(answer) &&
+      /v?3\.8|nahi\s+hai|does not have|not installed|requires|chahiye/i.test(answer) &&
+      /brief[^.?!]*(?:bhej|send)|(?:bhej|send)[^.?!]*brief/i.test(answer);
+  };
   await turn({
     step: "2 / 6 · Interrupt",
     title: "Cut in mid-answer and correct it.",
     say: "Ruko—auth scram-sha-256 hai!",
     meaning: "Stop, they actually use SCRAM-SHA-256.",
     bargeIn: true,
-    until: hasCard,
+    until: async () => (await hasCard()) && (await hasScramReadback()),
     untilMs: 15_000,
     next: "Haan bhej do",
   });
@@ -513,11 +535,17 @@ test("Sutra demo", async ({ page: p, context }) => {
       title: "Ask Sutra to stage the upgrade.",
       say: "v3.9 stage karo",
       meaning: "Stage v3.9.",
-      until: hasCard,
+      until: async () => (await hasCard()) && (await hasScramReadback()),
       untilMs: 15_000,
       next: "Haan bhej do",
     });
   }
+  const scramReadback = (await answersSinceLastUser()).join(" ");
+  expect(scramReadback, "SCRAM correction was spoken before editing").toBeTruthy();
+  expect(await hasScramReadback(), `Spoken SCRAM correction and brief offer: ${scramReadback}`).toBe(true);
+  const finishedScramPlayback = await waitUntil(async () => Date.now() >= audioPlaybackEndsAt, 10_000);
+  expect(finishedScramPlayback, "The SCRAM readback has time to play before editing").toBe(true);
+  note(`SCRAM readback: ${scramReadback}`);
   const stopMetric = page.getByTestId("barge-in-badge");
   await expect.soft(stopMetric).toBeVisible();
   if (await stopMetric.isVisible()) {

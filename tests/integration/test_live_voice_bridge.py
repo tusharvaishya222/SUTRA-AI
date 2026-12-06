@@ -533,6 +533,41 @@ async def test_late_tool_results_do_not_make_the_model_answer_twice(monkeypatch)
 
 
 @pytest.mark.integration
+@pytest.mark.parametrize("stop_with_button", [True, False], ids=["button", "speech"])
+async def test_late_interrupted_turn_does_not_mute_scram_answer(monkeypatch, stop_with_button) -> None:
+    bridge, ws = _bare_bridge(monkeypatch)
+    await bridge.push_text("PG 16 md5_tls rotation chalega?")
+    await bridge.handle_event(_long_audio(5.0))
+    if stop_with_button:
+        await bridge.user_stop()
+    else:
+        for _ in range(live_bridge.BARGE_IN_VOICED_FRAMES):
+            await bridge.push_audio(_voiced_frame())
+    await bridge.push_text("Ruko—auth scram-sha-256 hai!")
+    for ev in (
+        _say("MD5/TLS is supported."),
+        _audio(),
+        _ev(turn_complete=True),
+        _tool_call("lookup", "capability_lookup"),
+        _ev(turn_complete=True),
+        _tool_result("lookup", "capability_lookup"),
+        _tool_call("brief", "propose_action"),
+        _ev(turn_complete=True),
+        _tool_result("brief", "propose_action"),
+        _audio(),
+        _say("SCRAM-SHA-256 ke liye v3.9 chahiye. Compatibility brief bhej dun?"),
+        _ev(turn_complete=True),
+        _audio(),
+        _say("I already answered."),
+    ):
+        await bridge.handle_event(ev)
+    assert ws.audio_frames == 2
+    assert ws.agent_lines() == [
+        "SCRAM-SHA-256 ke liye v3.9 chahiye. Compatibility brief bhej dun?"
+    ]
+
+
+@pytest.mark.integration
 async def test_unspoken_meta_comment_is_not_shown_or_counted_as_an_answer(monkeypatch) -> None:
     """7-case run: Gemini replied to late tool results with an HTML-style note."""
     bridge, ws = _bare_bridge(monkeypatch)

@@ -231,6 +231,8 @@ class LiveVoiceBridge:
         self._barge_onset = None
         if self._model_speaking:
             self._drop_rest_of_turn = True
+        self._spoke_in_turn = False
+        self._agent_partial.clear()
         logger.info("barge-in by speech: playback flushed %d ms after speech onset", ms)
         await self._send(
             {
@@ -249,6 +251,10 @@ class LiveVoiceBridge:
         self._playback_until = 0.0
         self._voiced_run = 0
         self._barge_onset = None
+        if self._model_speaking:
+            self._drop_rest_of_turn = True
+        # A late completion for the interrupted reply must not mute the next question.
+        self._spoke_in_turn = False
         self._agent_partial.clear()
         ms = max(1, round((time.perf_counter() - t0) * 1000))
         logger.info("barge-in by Ruko button: agent muted, playback flushed")
