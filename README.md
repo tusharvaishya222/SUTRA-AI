@@ -6,20 +6,26 @@
 
 ---
 
-## Current Status (5 Dec 2026)
+## Current Status (6 Dec 2026)
 
-**Submission:** *Gemini Live on Google Cloud with mocked enterprise actions* (deadline **6 Dec 2026, 11:59 p.m. IST**).
+**Submission:** *Gemini Live and an ADK agent on Vertex AI Agent Engine, hosted on Google Cloud, with mocked enterprise actions* (deadline **6 Dec 2026, 11:59 p.m. IST**).
 
 | Milestone | Status |
 | :--- | :--- |
 | **M1** Offline hardening: hybrid mode, server-issued sessions, bounded Live sessions, playback path | ✅ Done |
 | **M2** Gemini Live (`gemini-3.8-live`, Vertex AI `us-central1`) smoke tests + real-mic FinBank rehearsal | ✅ Done |
-| **M3** Minimal Cloud Run hosting (HTTPS/WSS reviewer link) | ⏳ Pending: needs a separate deployment approval |
-| **M4** Budget/billing verification and handoff | ⏳ Pending |
+| **M3** Cloud Run hosting (`sutra-live`, one HTTPS/WSS reviewer link) | ✅ Done |
+| **M4** Budget/billing verification | ✅ Done (budget alerts at 25/50/75%; spend covered by credits) |
+| **Agent Engine** Sutra Decision Agent (ADK) deployed to Vertex AI Agent Engine | ✅ Done (role check passes for 3 identities) |
+| **Gemini Enterprise** app registration | ❌ Not done: no Gemini Enterprise app on the project |
 | Demo recording (1–2 min) | ⏳ Pending |
 | Hackathon submission | ⏳ Pending |
 
-Measured in the M2 rehearsal: median **1.7 s** to first audio, barge-in flush **~80 ms**, *"Haan"* staged exactly one mocked pack, *"Nahi"* blocked execution. A 7-case check across 5 products and 4 tenants passed **7/7** on Gemini Live (6 Dec). Details, evidence and the pending checklists are in [docs/06-GEMINI-LIVE-STATUS-M1-M2.md](docs/06-GEMINI-LIVE-STATUS-M1-M2.md); how to test everything is in [docs/07-TESTING-GUIDE.md](docs/07-TESTING-GUIDE.md). The phase plan below is the original design; the scope decision in doc 06 supersedes it (no Gemini Enterprise, Agent Engine, Cloud SQL, BigQuery or GCS for the submission).
+Measured in the M2 rehearsal: median **1.7 s** to first audio, barge-in flush **~80 ms**, *"Haan"* staged exactly one mocked pack, *"Nahi"* blocked execution. A 7-case check across 5 products and 4 tenants passed **7/7** on Gemini Live (6 Dec). Details, evidence and the pending checklists are in [docs/06-GEMINI-LIVE-STATUS-M1-M2.md](docs/06-GEMINI-LIVE-STATUS-M1-M2.md); how to test everything is in [docs/07-TESTING-GUIDE.md](docs/07-TESTING-GUIDE.md).
+
+**Agent Engine (6 Dec):** the same ADK Decision Agent runs on Vertex AI Agent Engine (`us-central1`, chat model `gemini-3.5-flash`). Its 7 tools call the Cloud Run backend (`POST /api/agent-tools/*`) with a key from Secret Manager. The backend maps the platform's user id to a role from its own directory and applies the same ACL projection, DLP and confirmation gate as the voice path. `infra/scripts/agent-engine-smoke.py` asks one question as three users: the core developer gets `file:line` provenance, the support engineer gets the same verdict without it, and an unknown user is refused.
+
+The phase plan below is the original design. What actually runs is in the table under *Real vs. Permanent Mock Integration Boundaries*.
 
 ---
 
@@ -51,8 +57,8 @@ Sutra syncs real source code, documentation, `CODEOWNERS`, and release tags from
 | Integration / System | Prototype & Hackathon Status | Implementation Details |
 | :--- | :---: | :--- |
 | **`openbao/openbao` Codebase & GitHub PRs** | **Real** | Local sparse checkout + GitHub repo/fork PR webhook events. |
-| **Google Cloud Platform** | **Real** (Phase 2/3) | Vertex AI / Gemini Live, Gemini 4 Hydrogen, Gemini 4 Neon, Gemini Embeddings, Cloud Run, Cloud SQL (`pgvector`), GCS, BigQuery, Secret Manager, Vertex AI Agent Engine. |
-| **Gemini Enterprise** | **Real** (Phase 3) | Published ADK Agent Engine runtime with SSO & workspace ACLs. |
+| **Google Cloud Platform** | **Real** | Gemini Live (`gemini-3.8-live`) via ADK on Vertex AI, Vertex AI Agent Engine (ADK Decision Agent, `gemini-3.5-flash`), Cloud Run, Secret Manager, Cloud Build, Artifact Registry. **Not used:** Cloud SQL, BigQuery, Gemini embeddings; text extraction and drift run on deterministic local rules (`TEXT_LLM_PROVIDER=local`). |
+| **Gemini Enterprise** | **Built, not registered** | The Agent Engine agent and the backend's user-to-role directory (`GEMINI_ENTERPRISE_ROLE_MAP`) are ready for a Gemini Enterprise app, but no app exists on the project, so there is no Gemini Enterprise chat surface or SSO yet. |
 | **Jira / ServiceNow (Caveats & RFEs)** | **Permanent Mock** | Synthesized `PAM-4821` & connector caveats anchored to real `openbao/openbao` flags, served via `mock-services`. |
 | **Slack Threads & Alerts** | **Permanent Mock** | Synthesized engineering threads & webhook alert viewer in `mock-services`. |
 | **CRM & Tenant Entitlements DB** | **Permanent Mock** | Synthesized tenant deployments (e.g., `FinBank` running older OpenBao `postgresql` plugin release) in `mock-services`. |
