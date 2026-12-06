@@ -29,6 +29,7 @@ RUN uv sync --directory /app/mock-services --frozen --no-dev
 COPY backend/app ./backend/app
 COPY mock-services/app ./mock-services/app
 COPY fixtures/synthetic-enterprise ./fixtures/synthetic-enterprise
+COPY fixtures/drift/openbao_labeled_prs.jsonl ./fixtures/drift/openbao_labeled_prs.jsonl
 # Read-only sparse checkout of openbao/openbao: the capability catalog is derived from it
 # here, and CODEOWNERS is read at runtime for find_code_owner. Nothing is written back.
 COPY .cache/openbao-repo ./.cache/openbao-repo

@@ -29,7 +29,7 @@
 
 ### Voice path
 - Browser mic → 16 kHz PCM16 in 40 ms frames → `/ws/voice` → ADK `Runner.run_live` → Gemini Live → 24 kHz PCM16 back. Playback runs in its own 24 kHz `AudioContext`, independent of the mic.
-- The page shows a **voice-mode badge** (`· Gemini Live` / text engine), **time to first audio**, a **barge-in** badge, **"Agent audio: X s received · Y s played"** (native-audio evidence), a **level meter**, and two **test-sound** buttons (agent path / plain audio).
+- The page shows a **voice-mode badge** (`Voice: Gemini Live` / text engine), **time to first audio** ("Answered in X s") and a **barge-in** badge ("Stopped in X ms"). The audio checks (**"Agent audio: X s received · Y s played"**, the **level meter** and the two **test-tone** buttons) are in the **Diagnostics** drawer, shown only at `/voice?debug=1`.
 - Live failures are labelled on screen (`session.degraded`) and fall back to the deterministic text engine. A failed session is never retried on the same socket.
 
 ### Sessions and cost bounds

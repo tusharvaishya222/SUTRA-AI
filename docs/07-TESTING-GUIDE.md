@@ -178,7 +178,7 @@ powershell -ExecutionPolicy Bypass -File scripts\start-rehearsal.ps1          # 
 # open http://127.0.0.1:3000/voice in Chrome, wired headphones on; Ctrl+C stops all three servers
 ```
 
-1. **Before speaking**, click **Test sound (agent path)** and **Test sound (plain audio)**. You should hear two beeps and see the level meter move. If not, fix the output device first.
+1. **Before speaking**, open `/voice?debug=1`, expand **Diagnostics** and click **Test tone (agent path)** and **Test tone (plain audio)**. You should hear two beeps and see the level meter move. If not, fix the output device first.
 2. Turn the mic on and say: *"FinBank pe Postgres sixteen, scram-sha-256 password rotation chalega kya?"*
    - Expect a grounded answer: FinBank is on pg-connector v3.8 and needs v3.9 (PAM-4821).
    - Expect the time-to-first-audio badge to show a value.
@@ -197,7 +197,7 @@ Rehearsal evidence from 5 Dec is in `docs/06-GEMINI-LIVE-STATUS-M1-M2.md` §3.
 
 | Symptom | Cause / fix |
 | :--- | :--- |
-| No sound, but "played" increases | Check the OS output device with the two test-sound buttons |
+| No sound, but "played" increases | Check the OS output device with the two test-tone buttons in Diagnostics (`/voice?debug=1`) |
 | Agent interrupts itself | Speakers instead of headphones: the agent hears itself |
 | `session.degraded: live_session_budget_exhausted` | The cap was reached; restart the backend (counters are in memory) |
 | `session.degraded: idle_timeout` | 120 s without a user turn; reload the page for a new session |

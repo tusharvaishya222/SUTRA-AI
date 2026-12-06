@@ -114,10 +114,10 @@ async function startCase(id: string, title: string) {
 
 async function openVoice(role = "support_engineer") {
   await page.goto("/voice");
-  await expect(page.getByText(/WebSocket Connected/i)).toBeVisible({ timeout: 20000 });
+  await expect(page.getByTestId("connection-status").getByText("Connected", { exact: true })).toBeVisible({ timeout: 20000 });
   if (role !== "support_engineer") {
     await page.getByTestId("role-selector").selectOption(role);
-    await expect(page.getByText(/WebSocket Connected/i)).toBeVisible({ timeout: 20000 });
+    await expect(page.getByTestId("connection-status").getByText("Connected", { exact: true })).toBeVisible({ timeout: 20000 });
   }
 }
 
@@ -129,20 +129,20 @@ async function ask(text: string) {
 }
 
 async function lastAgentText(): Promise<string> {
-  // Agent bubbles have the mr-6 class (see voice/page.tsx).
-  const bubbles = page.getByTestId("voice-transcript").locator("div.mr-6");
+  // Agent bubbles carry data-speaker="agent" (see voice/page.tsx).
+  const bubbles = page.getByTestId("voice-transcript").locator('[data-speaker="agent"]');
   await expect(bubbles.last()).toBeVisible();
   return (await bubbles.last().innerText()).trim();
 }
 
 async function waitForNewAgentReply(prevCount: number): Promise<string> {
-  const bubbles = page.getByTestId("voice-transcript").locator("div.mr-6");
+  const bubbles = page.getByTestId("voice-transcript").locator('[data-speaker="agent"]');
   await expect.poll(async () => bubbles.count(), { timeout: 15000 }).toBeGreaterThan(prevCount);
   return lastAgentText();
 }
 
 async function agentCount(): Promise<number> {
-  return page.getByTestId("voice-transcript").locator("div.mr-6").count();
+  return page.getByTestId("voice-transcript").locator('[data-speaker="agent"]').count();
 }
 
 async function mockState(request: APIRequestContext) {
@@ -335,23 +335,27 @@ test("C5 Voice provenance by role: support vs core_dev", async () => {
   }
 });
 
-test("C6 Console: PR merge → drift alert → fix doc persists", async () => {
-  await startCase("C6", "CI doc–code drift guard (feature 2)");
+test("C6 Console: real OpenBao PR → drift alert → fix doc persists", async () => {
+  await startCase("C6", "CI doc–code drift guard on a real merged PR (feature 2)");
   await page.goto("/console");
   await page.getByTestId("role-selector").selectOption("core_dev");
-  await say("core_dev simulates an OpenBao PR merge");
-  await page.getByTestId("simulate-pr-btn").click();
-  await expect(page.getByText(/Simulated OpenBao PR/i)).toBeVisible();
-  const card = page.locator('[data-testid^="drift-card-"]', { hasText: "oracle-connector" }).first();
+  await say("core_dev re-checks real openbao/openbao PR #1923 (valkey connection_url, labelled drift)");
+  const select = page.getByTestId("real-pr-select");
+  const sha = await select.locator("option", { hasText: "#1923" }).getAttribute("value");
+  await select.selectOption(sha!);
+  await page.getByTestId("replay-real-pr-btn").click();
+  await expect(page.getByTestId("replay-result")).toHaveAttribute("data-verdict", "caught");
+  const card = page.locator('[data-testid^="drift-card-"]', { hasText: "valkey-connector" }).first();
   await expect(card).toBeVisible();
-  await say("Drift alert raised: docs vs code version gate mismatch", "ok");
-  await card.locator('[data-testid^="fix-drift-"]').click();
-  await expect(page.getByText(/oracle-connector · doc_fixed/i).first()).toBeVisible();
+  await say("Drift alert raised: new connection_url parameter is missing from the Valkey docs", "ok");
+  const fix = card.locator('[data-testid^="fix-drift-"]');
+  if (await fix.count()) await fix.click();
+  await expect(page.getByText(/valkey-connector · doc_fixed/i).first()).toBeVisible();
   await page.reload();
   await page.getByTestId("role-selector").selectOption("core_dev");
-  await expect(page.getByText(/oracle-connector · doc_fixed/i).first()).toBeVisible();
+  await expect(page.getByText(/valkey-connector · doc_fixed/i).first()).toBeVisible();
   await say("Marked doc_fixed and persisted across reload", "ok");
-  record("PASS", "Simulated PR → drift alert → fix persists (simulated diff, mock classifier)");
+  record("PASS", "Real openbao PR #1923 → drift alert → fix persists (stored diff, offline rules)");
 });
 
 test("C7 Console role switch hides/reveals file:line", async () => {

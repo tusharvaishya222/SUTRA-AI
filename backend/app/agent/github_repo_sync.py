@@ -19,6 +19,38 @@ _GITHUB_URL_RE = re.compile(
 )
 _DIFF_FILE_RE = re.compile(r"^diff --git a/(\S+) b/(\S+)", re.MULTILINE)
 
+# Sutra only ever reads upstream repositories (openbao/openbao and any repo a reviewer syncs).
+# Anything that could write to a remote, or create local commits/tags that might later be
+# pushed, is refused here so no code path can touch upstream code, CODEOWNERS or maintainers.
+READ_ONLY_GIT_SUBCOMMANDS = frozenset({"clone", "fetch", "pull"})
+
+
+class UpstreamWriteRefusedError(PermissionError):
+    """Raised when code tries to run a git command that is not read-only."""
+
+
+def git_subcommand(args: list[str]) -> str:
+    """Return the git subcommand in args, skipping `-C <dir>` and other leading options."""
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        if arg == "-C" or arg == "-c":
+            i += 2
+            continue
+        if arg.startswith("-"):
+            i += 1
+            continue
+        return arg
+    return ""
+
+
+def assert_read_only_git(args: list[str]) -> None:
+    sub = git_subcommand(args)
+    if sub not in READ_ONLY_GIT_SUBCOMMANDS:
+        raise UpstreamWriteRefusedError(
+            f"git {sub or '(none)'} refused: Sutra only clones, fetches and pulls upstream repos"
+        )
+
 _CONNECTOR_MAP = {
     "postgresql": ("pg-connector", "website/content/docs/secrets/databases/postgresql.mdx"),
     "oracle": ("oracle-connector", "website/content/docs/secrets/databases/oracle.mdx"),
@@ -113,6 +145,7 @@ class GitHubRepoSyncService:
         return payload
 
     async def _run_git(self, args: list[str], *, timeout_sec: float = 20.0) -> tuple[int, str]:
+        assert_read_only_git(args)
         proc = await asyncio.create_subprocess_exec(
             "git",
             *args,

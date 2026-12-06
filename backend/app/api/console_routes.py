@@ -8,6 +8,8 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel
 
+from app.agent.knowledge_builder import DailyLLMBudgetExceededError
+from app.agent.real_prs import find_by_sha, load_labelled_prs, summarize, verdict
 from app.core.acl import (
     assert_permission,
     project_capability_record,
@@ -106,6 +108,76 @@ async def list_drift_alerts(
     return {
         "role": user_ctx.role,
         "items": [project_drift_alert(row, user_ctx) for row in rows],
+    }
+
+
+@router.get("/real-prs")
+async def list_real_prs(
+    request: Request,
+    user_ctx: Annotated[UserContext, Depends(get_current_user)],
+) -> dict[str, Any]:
+    """Hand-labelled merged openbao/openbao PRs available for replay (no diffs)."""
+    container = _container(request)
+    items = [summarize(r) for r in load_labelled_prs(container.settings.drift_labels_path)]
+    # Labelled drift first, newest first within each group.
+    items.sort(key=lambda r: r["merged"], reverse=True)
+    items.sort(key=lambda r: not r["expected_drift"])
+    uses_gemini = (
+        container.settings.sutra_env in ("hybrid", "gcp")
+        and container.settings.text_llm_provider == "vertex"
+    )
+    return {
+        "role": user_ctx.role,
+        "detector": "gemini" if uses_gemini else "rules",
+        "items": items,
+    }
+
+
+@router.post("/real-prs/{commit_sha}/replay")
+async def replay_real_pr(
+    commit_sha: str,
+    request: Request,
+    user_ctx: Annotated[UserContext, Depends(get_current_user)],
+) -> dict[str, Any]:
+    """Run Sutra's drift check on a stored real openbao PR diff. Nothing is sent upstream."""
+    assert_permission(user_ctx, "fix_drift")
+    container = _container(request)
+    row = find_by_sha(load_labelled_prs(container.settings.drift_labels_path), commit_sha)
+    if row is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Labelled PR not found")
+    try:
+        result = await container.knowledge_builder.analyze_pr_event(
+            pr_number=int(row.get("pr_number") or 0),
+            commit_sha=str(row["commit_sha"]),
+            connector=str(row.get("connector", "")),
+            code_path=str(row.get("code_path", "")),
+            doc_path=str(row.get("doc_path", "")),
+            diff_text=str(row.get("diff_text", "")),
+            doc_excerpt=str(row.get("doc_excerpt", "")),
+        )
+    except DailyLLMBudgetExceededError as exc:
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=str(exc)) from exc
+    pr = summarize(row)
+    await container.store.append_audit_log(
+        {
+            "session_id": "console",
+            "user_id": user_ctx.user_id,
+            "user_role": user_ctx.role,
+            "event_type": "real_pr_replayed",
+            "details_json": {
+                "commit_sha": pr["commit_sha"],
+                "drift_detected": result["drift_detected"],
+                "expected_drift": pr["expected_drift"],
+            },
+        }
+    )
+    return {
+        "pr": pr,
+        "drift_detected": result["drift_detected"],
+        "alert_id": result["alert_id"],
+        "reason": result["reason"],
+        "model_id": result["model_id"],
+        "verdict": verdict(pr["expected_drift"], bool(result["drift_detected"])),
     }
 
 

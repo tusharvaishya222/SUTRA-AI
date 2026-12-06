@@ -3,6 +3,8 @@ import type {
   CapabilityItem,
   DriftAlertItem,
   HudMetrics,
+  RealPr,
+  RealPrReplayResult,
   RepoSyncStatus,
   ReviewQueueItem,
   Role,
@@ -182,30 +184,37 @@ export async function fetchMetricsHud(role: Role): Promise<HudMetrics> {
   return resp.json();
 }
 
-export async function fetchBrief(briefId: string): Promise<BriefDocument> {
-  const resp = await fetch(`${BACKEND_URL}/api/briefs/${briefId}`);
+export async function fetchRealPrs(
+  role: Role
+): Promise<{ detector: "rules" | "gemini"; items: RealPr[] }> {
+  const resp = await fetch(`${BACKEND_URL}/api/console/real-prs`, {
+    headers: await roleHeaders(role),
+  });
   if (!resp.ok) {
-    throw new Error(`Brief not found: ${resp.status}`);
+    throw new Error(`Real PR list failed: ${resp.status}`);
   }
   return resp.json();
 }
 
-export async function triggerPrWebhook(payload: {
-  pr_number: number;
-  commit_sha: string;
-  connector: string;
-  code_path: string;
-  doc_path: string;
-  diff_text: string;
-  doc_excerpt: string;
-}): Promise<Record<string, unknown>> {
-  const resp = await fetch(`${BACKEND_URL}/api/webhooks/github/pr`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  });
+/** Runs Sutra's drift check on a stored real openbao PR diff. Nothing is sent to GitHub. */
+export async function replayRealPr(
+  role: Role,
+  commitSha: string
+): Promise<RealPrReplayResult> {
+  const resp = await fetch(
+    `${BACKEND_URL}/api/console/real-prs/${encodeURIComponent(commitSha)}/replay`,
+    { method: "POST", headers: await roleHeaders(role) }
+  );
   if (!resp.ok) {
-    throw new Error(`Webhook simulation failed: ${resp.status}`);
+    throw new Error(`Replay failed: ${resp.status}`);
+  }
+  return resp.json();
+}
+
+export async function fetchBrief(briefId: string): Promise<BriefDocument> {
+  const resp = await fetch(`${BACKEND_URL}/api/briefs/${briefId}`);
+  if (!resp.ok) {
+    throw new Error(`Brief not found: ${resp.status}`);
   }
   return resp.json();
 }

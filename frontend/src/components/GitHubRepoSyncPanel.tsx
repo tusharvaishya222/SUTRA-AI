@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { GitBranch, Lock, RefreshCw, Webhook } from "lucide-react";
+import { RefreshCw } from "lucide-react";
 import type { RepoSyncStatus, Role } from "@/lib/types";
 
 interface GitHubRepoSyncPanelProps {
@@ -27,80 +27,73 @@ export function GitHubRepoSyncPanel({
   return (
     <section
       data-testid="github-repo-sync-panel"
-      className="rounded-xl border border-slate-800 bg-slate-900/70 p-4"
+      aria-labelledby="repo-title"
+      className="border border-line bg-surface"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <GitBranch className="h-4 w-4 text-sky-400" />
-          <h2 className="text-base font-semibold text-white">
-            Connected GitHub Repository
-          </h2>
-          <span
-            data-testid="connected-repo-slug"
-            className="rounded-full bg-sky-500/15 px-2.5 py-0.5 text-xs font-medium text-sky-300"
-          >
+      <div className="border-b border-line px-4 py-3">
+        <h2 id="repo-title" className="text-base font-semibold">
+          Source repository
+        </h2>
+        <p className="mt-0.5 text-xs text-fg-muted">
+          <span data-testid="connected-repo-slug" className="font-mono text-fg">
             {status?.repo_slug ?? "openbao/openbao"}
-          </span>
-        </div>
-        <span className="font-mono text-[11px] text-slate-400">
-          Webhook: {status?.webhook_endpoint ?? "/api/webhooks/github/pr"} ·{" "}
-          {status?.capabilities_count ?? 0} caps ·{" "}
-          {status?.codeowners_rules_count ?? 0} CODEOWNERS rules
-        </span>
+          </span>{" "}
+          · {status?.capabilities_count ?? 0} capabilities · {status?.codeowners_rules_count ?? 0}{" "}
+          code-owner rules
+        </p>
       </div>
 
-      {canSync ? (
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          <input
-            type="url"
-            aria-label="GitHub Repository URL"
-            data-testid="github-repo-url-input"
-            value={repoUrl}
-            onChange={(e) => setRepoUrl(e.target.value)}
-            placeholder="https://github.com/owner/repo"
-            className="min-w-[260px] flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
-          />
-          <button
-            type="button"
-            data-testid="sync-repo-btn"
-            disabled={syncing}
-            onClick={() => void onSyncRepo(repoUrl, "main")}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-sky-500 disabled:opacity-50"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${syncing ? "animate-spin" : ""}`} />
-            {syncing ? "Syncing..." : "Sync GitHub Repo"}
-          </button>
-          <button
-            type="button"
-            data-testid="native-gh-pr-btn"
-            onClick={() =>
-              void onSendNativePrWebhook(status?.repo_slug ?? "openbao/openbao")
-            }
-            className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 text-xs font-medium text-emerald-300 hover:bg-emerald-500/20"
-          >
-            <Webhook className="h-3.5 w-3.5" />
-            Send Native GitHub PR Webhook
-          </button>
-        </div>
-      ) : (
-        <div
-          data-testid="repo-sync-locked-banner"
-          className="mt-3 flex items-center gap-2 rounded-lg border border-slate-800 bg-slate-950/70 p-2.5 text-xs text-slate-400"
-        >
-          <Lock className="h-4 w-4 text-rose-400" />
-          <span>
-            Restricted (HTTP 403): Syncing repositories and triggering GitHub
-            webhooks require Core Dev or Security Lead role.
-          </span>
-        </div>
-      )}
+      <div className="space-y-3 p-4 text-sm">
+        {canSync ? (
+          <>
+            <label className="block">
+              <span className="mb-1 block text-xs text-fg-muted">Repository URL</span>
+              <input
+                type="url"
+                aria-label="GitHub Repository URL"
+                data-testid="github-repo-url-input"
+                value={repoUrl}
+                onChange={(e) => setRepoUrl(e.target.value)}
+                placeholder="https://github.com/owner/repo"
+                className="w-full min-w-0 rounded border border-line-strong bg-surface px-2.5 py-1.5 font-mono text-xs focus:border-accent focus:outline-none"
+              />
+            </label>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                data-testid="sync-repo-btn"
+                disabled={syncing}
+                onClick={() => void onSyncRepo(repoUrl, "main")}
+                className="inline-flex items-center gap-1.5 rounded bg-accent px-3 py-1.5 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${syncing ? "animate-spin" : ""}`} aria-hidden />
+                {syncing ? "Syncing…" : "Re-sync"}
+              </button>
+              <button
+                type="button"
+                data-testid="native-gh-pr-btn"
+                onClick={() =>
+                  void onSendNativePrWebhook(status?.repo_slug ?? "openbao/openbao")
+                }
+                className="rounded border border-line-strong px-3 py-1.5 text-sm hover:bg-sunken"
+              >
+                Send a sample webhook (made-up diff)
+              </button>
+            </div>
+          </>
+        ) : (
+          <p data-testid="repo-sync-locked-banner" className="text-fg-muted">
+            Only core developers and security leads can re-sync the repository or send webhooks.
+          </p>
+        )}
 
-      {status?.last_synced_at && (
-        <p className="mt-2 text-[11px] text-slate-400">
-          Last synced: {status.last_synced_at}
-          {status.local_path ? ` · Source path: ${status.local_path}` : ""}
-        </p>
-      )}
+        {status?.last_synced_at && (
+          <p className="break-all text-xs text-fg-subtle">
+            Last synced {status.last_synced_at}
+            {status.webhook_endpoint ? ` · webhook ${status.webhook_endpoint}` : ""}
+          </p>
+        )}
+      </div>
     </section>
   );
 }

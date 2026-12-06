@@ -8,6 +8,7 @@ RUN uv sync --directory /app/backend --frozen --no-dev --extra gcp
 
 COPY backend/app ./backend/app
 COPY fixtures/synthetic-enterprise ./fixtures/synthetic-enterprise
+COPY fixtures/drift/openbao_labeled_prs.jsonl ./fixtures/drift/openbao_labeled_prs.jsonl
 
 ENV PYTHONPATH=/app/backend
 CMD ["sh", "-c", "uv run --directory /app/backend --no-sync uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8080}"]

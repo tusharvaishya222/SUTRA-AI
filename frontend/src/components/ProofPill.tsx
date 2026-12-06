@@ -1,5 +1,3 @@
-import { FileCode2, Shield } from "lucide-react";
-
 interface ProofPillProps {
   citations: string[];
   provenanceDev?: string[];
@@ -11,23 +9,25 @@ export function ProofPill({ citations, provenanceDev = [] }: ProofPillProps) {
   }
 
   return (
-    <div
-      data-testid="proof-pill"
-      className="mt-2 rounded-lg border border-slate-700 bg-slate-950/70 px-3 py-2 text-xs text-slate-300"
-    >
-      <div className="flex flex-wrap items-center gap-1.5">
-        <Shield className="h-3.5 w-3.5 text-emerald-400" />
-        <span className="font-semibold text-emerald-300">Proof:</span>
-        <span>{citations.join(" · ")}</span>
-      </div>
+    <div data-testid="proof-pill" className="mt-2 border-t border-line pt-2 text-xs">
+      {citations.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-fg-muted">Sources</span>
+          {citations.map((c) => (
+            <span key={c} className="border border-line bg-sunken px-1.5 py-0.5 font-mono text-[11px] text-fg">
+              {c}
+            </span>
+          ))}
+        </div>
+      )}
       {provenanceDev.length > 0 && (
-        <div
-          data-testid="dev-provenance"
-          className="mt-1.5 flex flex-wrap items-center gap-1.5 border-t border-slate-800 pt-1.5 font-mono text-[11px] text-amber-300"
-        >
-          <FileCode2 className="h-3.5 w-3.5" />
-          <span>Dev Provenance:</span>
-          <span>{provenanceDev.join(" · ")}</span>
+        <div data-testid="dev-provenance" className="mt-1.5 flex flex-wrap items-center gap-1.5">
+          <span className="text-fg-muted">Source code (developers only)</span>
+          {provenanceDev.map((p) => (
+            <span key={p} className="break-all border border-line bg-sunken px-1.5 py-0.5 font-mono text-[11px] text-accent-fg">
+              {p}
+            </span>
+          ))}
         </div>
       )}
     </div>

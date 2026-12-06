@@ -5,50 +5,46 @@ interface LiveMetricsHudProps {
 }
 
 const NA = "—";
-const secs = (ms: number | null) => (ms == null ? NA : `${(ms / 1000).toFixed(2)}s`);
+const secs = (ms: number | null) => (ms == null ? NA : `${(ms / 1000).toFixed(1)} s`);
 
 export function LiveMetricsHud({ metrics }: LiveMetricsHudProps) {
   if (!metrics) {
     return null;
   }
 
+  const stats = [
+    { label: "Questions asked", value: String(metrics.total_queries) },
+    {
+      label: "Answered without escalating",
+      value: metrics.resolved_onsite_pct == null ? NA : `${metrics.resolved_onsite_pct}%`,
+    },
+    {
+      label: "Time to first audio, median / p95",
+      value: `${secs(metrics.p50_ttfa_ms)} / ${secs(metrics.p95_ttfa_ms)}`,
+    },
+    {
+      label: "Cost per question (estimate)",
+      value: metrics.avg_cost_inr == null ? NA : `₹${metrics.avg_cost_inr.toFixed(1)}`,
+    },
+  ];
+
   return (
     <section
       data-testid="live-metrics-hud"
-      className="rounded-xl border border-slate-800 bg-slate-900/70 p-4"
+      aria-labelledby="metrics-title"
+      className="border border-line bg-surface"
     >
-      <div className="flex flex-wrap items-center justify-between gap-4 text-xs text-slate-300">
-        <div>
-          <span className="text-slate-400">Queries: </span>
-          <strong className="text-white">{metrics.total_queries}</strong>
-        </div>
-        <div>
-          <span className="text-slate-400">Resolved on-site: </span>
-          <strong className="text-emerald-400">{metrics.resolved_onsite_pct == null ? NA : `${metrics.resolved_onsite_pct}%`}</strong>
-        </div>
-        <div>
-          <span className="text-slate-400">First Audio (p50/p95): </span>
-          <strong className="text-sky-400">
-            {secs(metrics.p50_ttfa_ms)} / {secs(metrics.p95_ttfa_ms)}
-          </strong>
-        </div>
-        <div>
-          <span className="text-slate-400">Languages: </span>
-          <strong className="text-white">{metrics.languages_supported} Indic</strong>
-        </div>
-        <div>
-          <span className="text-slate-400">Unit Cost (est.): </span>
-          <strong className="text-amber-300">
-            {metrics.avg_cost_inr == null ? NA : `₹${metrics.avg_cost_inr.toFixed(1)} / query`}
-          </strong>
-        </div>
-        <div>
-          <span className="text-slate-400">Direct ROI (est.): </span>
-          <strong className="text-emerald-300">
-            {metrics.estimated_roi_multiplier == null ? NA : `~${metrics.estimated_roi_multiplier}×`}
-          </strong>
-        </div>
-      </div>
+      <h2 id="metrics-title" className="border-b border-line px-4 py-3 text-base font-semibold">
+        Usage so far
+      </h2>
+      <dl className="grid grid-cols-2 gap-px bg-line lg:grid-cols-4">
+        {stats.map((s) => (
+          <div key={s.label} className="bg-surface px-4 py-3">
+            <dt className="text-xs text-fg-muted">{s.label}</dt>
+            <dd className="mt-1 text-lg font-medium tabular-nums">{s.value}</dd>
+          </div>
+        ))}
+      </dl>
     </section>
   );
 }

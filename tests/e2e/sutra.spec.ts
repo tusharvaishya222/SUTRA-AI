@@ -11,7 +11,7 @@ test.describe("Sutra End-to-End Journeys (E2E-01 to E2E-05)", () => {
     expect(resetResp.ok()).toBeTruthy();
 
     await page.goto("/voice");
-    await expect(page.getByText(/WebSocket Connected/i)).toBeVisible({
+    await expect(page.getByTestId("connection-status").getByText("Connected", { exact: true })).toBeVisible({
       timeout: 15000,
     });
 
@@ -70,7 +70,7 @@ test.describe("Sutra End-to-End Journeys (E2E-01 to E2E-05)", () => {
     await request.post(`${MOCK_URL}/inspection/reset`);
 
     await page.goto("/voice");
-    await expect(page.getByText(/WebSocket Connected/i)).toBeVisible({
+    await expect(page.getByTestId("connection-status").getByText("Connected", { exact: true })).toBeVisible({
       timeout: 15000,
     });
 
@@ -97,7 +97,7 @@ test.describe("Sutra End-to-End Journeys (E2E-01 to E2E-05)", () => {
     await request.post(`${MOCK_URL}/inspection/reset`);
 
     await page.goto("/voice");
-    await expect(page.getByText(/WebSocket Connected/i)).toBeVisible({
+    await expect(page.getByTestId("connection-status").getByText("Connected", { exact: true })).toBeVisible({
       timeout: 15000,
     });
 
@@ -112,7 +112,7 @@ test.describe("Sutra End-to-End Journeys (E2E-01 to E2E-05)", () => {
     await expect(page.getByTestId("confirmation-card")).toBeVisible();
     await page.getByTestId("confirm-haan").click();
     await expect(page.getByTestId("voice-transcript")).toContainText(
-      /execute ho gaya/i
+      /Action carried out/i
     );
 
     const state = await (await request.get(`${MOCK_URL}/inspection/state`)).json();
@@ -135,31 +135,35 @@ test.describe("Sutra End-to-End Journeys (E2E-01 to E2E-05)", () => {
     await expect(page.getByText(/promoted to live KB/i)).toBeVisible();
   });
 
-  test("E2E-04: PR Merge -> Drift Alert -> Fix Doc persists across reload", async ({
+  test("E2E-04: Real OpenBao PR replay -> Drift Alert -> Fix Doc persists across reload", async ({
     page,
   }) => {
     await page.goto("/console");
     await page.getByTestId("role-selector").selectOption("core_dev");
 
-    await expect(page.getByTestId("simulate-pr-btn")).toBeVisible();
-    await page.getByTestId("simulate-pr-btn").click();
+    // openbao/openbao #1923 (valkey connection_url): labelled drift by a person.
+    const select = page.getByTestId("real-pr-select");
+    await expect(select).toBeVisible();
+    const valkeySha = await select
+      .locator("option", { hasText: "#1923" })
+      .getAttribute("value");
+    await select.selectOption(valkeySha!);
+    await page.getByTestId("replay-real-pr-btn").click();
+    await expect(page.getByTestId("replay-result")).toHaveAttribute("data-verdict", "caught");
 
-    await expect(page.getByText(/Simulated OpenBao PR/i)).toBeVisible();
-    const oracleCard = page
-      .locator('[data-testid^="drift-card-"]', { hasText: "oracle-connector" })
+    const card = page
+      .locator('[data-testid^="drift-card-"]', { hasText: "valkey-connector" })
       .first();
-    await expect(oracleCard).toBeVisible();
-    await oracleCard.locator('[data-testid^="fix-drift-"]').click();
+    await expect(card).toBeVisible();
+    // Replays are idempotent per commit, so the alert may already be fixed from a prior run.
+    const fixBtn = card.locator('[data-testid^="fix-drift-"]');
+    if (await fixBtn.count()) await fixBtn.click();
 
-    await expect(
-      page.getByText(/oracle-connector · doc_fixed/i).first()
-    ).toBeVisible();
+    await expect(page.getByText(/valkey-connector · doc_fixed/i).first()).toBeVisible();
 
     await page.reload();
     await page.getByTestId("role-selector").selectOption("core_dev");
-    await expect(
-      page.getByText(/oracle-connector · doc_fixed/i).first()
-    ).toBeVisible();
+    await expect(page.getByText(/valkey-connector · doc_fixed/i).first()).toBeVisible();
   });
 
   test("E2E-05: Role Provenance Switching hides/reveals OpenBao file:line", async ({
@@ -190,7 +194,7 @@ test.describe("Sutra End-to-End Journeys (E2E-01 to E2E-05)", () => {
     await request.post(`${MOCK_URL}/inspection/reset`);
 
     await page.goto("/voice");
-    await expect(page.getByText(/WebSocket Connected/i)).toBeVisible({
+    await expect(page.getByTestId("connection-status").getByText("Connected", { exact: true })).toBeVisible({
       timeout: 15000,
     });
 
@@ -205,7 +209,7 @@ test.describe("Sutra End-to-End Journeys (E2E-01 to E2E-05)", () => {
     await expect(page.getByTestId("confirmation-card")).toBeVisible();
     await page.getByTestId("confirm-haan").click();
     await expect(page.getByTestId("voice-transcript")).toContainText(
-      /execute ho gaya/i
+      /Action carried out/i
     );
 
     const state = await (await request.get(`${MOCK_URL}/inspection/state`)).json();

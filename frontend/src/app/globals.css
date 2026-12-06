@@ -1,1 +1,53 @@
 @import "tailwindcss";
+
+/*
+ * Colour and type tokens adapted from IBM Carbon (g10 light theme) with IBM Plex.
+ * One accent (Blue 60) for primary actions; status colours carry meaning only:
+ * ok = verified/supported, warn = caveat/drift, danger = blocked/unsupported.
+ */
+@theme {
+  --font-sans: var(--font-plex-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-plex-mono), ui-monospace, "SFMono-Regular", Consolas, monospace;
+
+  --color-canvas: #f4f4f4;
+  --color-surface: #ffffff;
+  --color-sunken: #f4f4f4;
+  --color-line: #e0e0e0;
+  --color-line-strong: #8d8d8d;
+
+  --color-fg: #161616;
+  --color-fg-muted: #525252;
+  --color-fg-subtle: #6f6f6f;
+
+  --color-accent: #0f62fe;
+  --color-accent-hover: #0050e6;
+  --color-accent-soft: #edf5ff;
+  --color-accent-fg: #0043ce;
+
+  --color-ok: #198038;
+  --color-ok-soft: #defbe6;
+  --color-warn: #8e6a00;
+  --color-warn-edge: #f1c21b;
+  --color-warn-soft: #fcf4d6;
+  --color-danger: #da1e28;
+  --color-danger-soft: #fff1f1;
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    background: var(--color-canvas);
+    color: var(--color-fg);
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 1px;
+  }
+  select,
+  input,
+  button {
+    font: inherit;
+  }
+}

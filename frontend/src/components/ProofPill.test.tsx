@@ -5,9 +5,9 @@ import { ProofPill } from "./ProofPill";
 describe("ProofPill", () => {
   it("hides dev provenance when provenanceDev is empty", () => {
     render(<ProofPill citations={["pg-connector v3.9", "Jira PAM-4821"]} />);
-    expect(screen.getByTestId("proof-pill")).toHaveTextContent(
-      "pg-connector v3.9 · Jira PAM-4821"
-    );
+    const pill = screen.getByTestId("proof-pill");
+    expect(pill).toHaveTextContent("pg-connector v3.9");
+    expect(pill).toHaveTextContent("Jira PAM-4821");
     expect(screen.queryByTestId("dev-provenance")).toBeNull();
   });
 

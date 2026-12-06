@@ -5,6 +5,7 @@ import { CapabilityMatrixTable } from "@/components/CapabilityMatrixTable";
 import { DriftAlertsPanel } from "@/components/DriftAlertsPanel";
 import { GitHubRepoSyncPanel } from "@/components/GitHubRepoSyncPanel";
 import { LiveMetricsHud } from "@/components/LiveMetricsHud";
+import { RealPrReplay } from "@/components/RealPrReplay";
 import { ReviewQueuePanel } from "@/components/ReviewQueuePanel";
 import { RoleSwitcherBanner } from "@/components/RoleSwitcherBanner";
 import {
@@ -12,19 +13,21 @@ import {
   fetchCapabilities,
   fetchDriftAlerts,
   fetchMetricsHud,
+  fetchRealPrs,
   fetchRepoStatus,
   fetchReviewQueue,
   fixDriftAlert,
   ignoreDriftAlert,
   rejectReviewItem,
+  replayRealPr,
   syncGitHubRepo,
   triggerNativeGitHubPrWebhook,
-  triggerPrWebhook,
 } from "@/lib/api-client";
 import type {
   CapabilityItem,
   DriftAlertItem,
   HudMetrics,
+  RealPr,
   RepoSyncStatus,
   ReviewQueueItem,
   Role,
@@ -43,6 +46,17 @@ export default function ConsolePage() {
   const [repoStatus, setRepoStatus] = useState<RepoSyncStatus | null>(null);
   const [syncingRepo, setSyncingRepo] = useState<boolean>(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [realPrs, setRealPrs] = useState<RealPr[]>([]);
+  const [detector, setDetector] = useState<"rules" | "gemini">("rules");
+
+  useEffect(() => {
+    fetchRealPrs(role)
+      .then((data) => {
+        setRealPrs(data.items);
+        setDetector(data.detector);
+      })
+      .catch(() => setRealPrs([]));
+  }, [role]);
 
   const loadAll = useCallback(async () => {
     try {
@@ -69,28 +83,10 @@ export default function ConsolePage() {
     void loadAll();
   }, [loadAll]);
 
-  const handleSimulatePr = async () => {
-    const prNumber = 950 + Math.floor(Math.random() * 400);
-    await triggerPrWebhook({
-      pr_number: prNumber,
-      commit_sha: `openbao-${prNumber}`,
-      connector: "oracle-connector",
-      code_path: "internal/builtin/database/oracle/oracle.go",
-      doc_path: "website/content/docs/secrets/databases/oracle.mdx",
-      diff_text: [
-        "diff --git a/internal/builtin/database/oracle/oracle.go b/internal/builtin/database/oracle/oracle.go",
-        "--- a/internal/builtin/database/oracle/oracle.go",
-        "+++ b/internal/builtin/database/oracle/oracle.go",
-        "@@ -80,4 +80,6 @@",
-        '-// min_version: "v3.8" for pdb_reconcile',
-        '+// min_version: "v3.9" required for pdb_reconcile',
-        '+if pluginVersion < "v3.9" { return fmt.Errorf("PDB reconcile requires v3.9+") }',
-      ].join("\n"),
-      doc_excerpt:
-        "Docs claim Oracle 19c PDB reconcile works in v3.8; code gates it to v3.9.",
-    });
-    setStatusMessage(`Simulated OpenBao PR #${prNumber} drift check.`);
+  const handleReplay = async (commitSha: string) => {
+    const result = await replayRealPr(role, commitSha);
     await loadAll();
+    return result;
   };
 
   const handleSyncRepo = async (repoUrl: string, branch: string) => {
@@ -139,43 +135,41 @@ export default function ConsolePage() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100">
+    <div className="min-h-screen">
       <RoleSwitcherBanner
         role={role}
         onRoleChange={setRole}
         activePage="console"
       />
 
-      <main className="mx-auto max-w-6xl space-y-5 p-4 md:p-6">
+      <main className="mx-auto max-w-6xl space-y-4 px-4 py-6">
+        <div className="max-w-3xl">
+          <h1 className="text-2xl font-semibold tracking-tight">What Sutra knows</h1>
+          <p className="mt-1 text-sm text-fg-muted">
+            Everything Sutra answers from: what each connector version supports, docs that have
+            drifted from the code, and field notes waiting for sign-off. What you see depends on
+            who you&apos;re viewing as.
+          </p>
+        </div>
+
         {statusMessage && (
-          <div className="rounded-lg border border-sky-500/40 bg-sky-950/40 px-3 py-2 text-xs text-sky-200">
-            {statusMessage}
+          <div
+            role="status"
+            className="flex items-start justify-between gap-3 border border-line border-l-4 border-l-accent bg-surface px-3 py-2 text-sm"
+          >
+            <span className="min-w-0 break-words">{statusMessage}</span>
+            <button
+              type="button"
+              onClick={() => setStatusMessage(null)}
+              className="shrink-0 text-xs text-fg-muted hover:text-fg"
+            >
+              Dismiss
+            </button>
           </div>
         )}
 
-        <GitHubRepoSyncPanel
-          role={role}
-          status={repoStatus}
-          syncing={syncingRepo}
-          onSyncRepo={handleSyncRepo}
-          onSendNativePrWebhook={handleNativeGitHubPr}
-        />
-
-        <div className="grid gap-5 lg:grid-cols-3">
-          <div className="lg:col-span-2">
-            <CapabilityMatrixTable
-              product={product}
-              connector={connector}
-              canViewCodeProvenance={canViewProv}
-              items={capabilities}
-              onProductConnectorChange={(p, c) => {
-                setProduct(p);
-                setConnector(c);
-              }}
-            />
-          </div>
-
-          <div className="space-y-5">
+        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start">
+          <div className="min-w-0 space-y-4">
             <DriftAlertsPanel
               role={role}
               forbidden={driftForbidden}
@@ -188,21 +182,44 @@ export default function ConsolePage() {
                 await ignoreDriftAlert(role, id);
                 await loadAll();
               }}
-              onSimulatePrMerge={handleSimulatePr}
+              replay={
+                <RealPrReplay prs={realPrs} detector={detector} onReplay={handleReplay} />
+              }
             />
 
+            <CapabilityMatrixTable
+              product={product}
+              connector={connector}
+              canViewCodeProvenance={canViewProv}
+              items={capabilities}
+              onProductConnectorChange={(p, c) => {
+                setProduct(p);
+                setConnector(c);
+              }}
+            />
+          </div>
+
+          <div className="min-w-0 space-y-4">
             <ReviewQueuePanel
               role={role}
               items={reviewItems}
               onApprove={async (id) => {
                 await approveReviewItem(role, id);
-                setStatusMessage(`Approved review item ${id} and promoted to live KB.`);
+                setStatusMessage(`Approved ${id}; it is now promoted to live KB and Sutra will use it.`);
                 await loadAll();
               }}
               onReject={async (id) => {
                 await rejectReviewItem(role, id);
                 await loadAll();
               }}
+            />
+
+            <GitHubRepoSyncPanel
+              role={role}
+              status={repoStatus}
+              syncing={syncingRepo}
+              onSyncRepo={handleSyncRepo}
+              onSendNativePrWebhook={handleNativeGitHubPr}
             />
           </div>
         </div>

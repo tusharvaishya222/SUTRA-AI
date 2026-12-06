@@ -22,6 +22,8 @@ class Settings(BaseSettings):
     database_url: str = "sqlite+aiosqlite:///./data/sutra.db"
     artifact_dir: str = "./data/artifacts"
     openbao_repo_dir: str = "./.cache/openbao-repo"
+    # Hand-labelled merged openbao PRs the console can replay (read-only fixture).
+    drift_labels_path: str = "../fixtures/drift/openbao_labeled_prs.jsonl"
 
     sutra_jwt_secret: str = "dev-local-jwt-secret-change-me"
     github_webhook_secret: str = "dev-local-webhook-secret"

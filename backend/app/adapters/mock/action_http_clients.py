@@ -3,8 +3,13 @@
 from __future__ import annotations
 
 from typing import Any
+from urllib.parse import urlparse
 
 import httpx
+
+# RFEs, staged packs, briefs and Slack alerts are mock-only. They must never be pointed at
+# GitHub (where they would open issues or ping CODEOWNERS on a real repository).
+_FORBIDDEN_ACTION_HOSTS = ("github.com", "api.github.com", "githubusercontent.com")
 
 
 class HttpMockEnterpriseClients:
@@ -15,6 +20,11 @@ class HttpMockEnterpriseClients:
         base_url: str = "http://localhost:8010",
         client: httpx.AsyncClient | None = None,
     ) -> None:
+        host = (urlparse(base_url).hostname or "").lower()
+        if any(host == h or host.endswith("." + h) for h in _FORBIDDEN_ACTION_HOSTS):
+            raise ValueError(
+                f"mock enterprise actions cannot target {host}; point MOCK_SERVICES_URL at mock-services"
+            )
         self.base_url = base_url.rstrip("/")
         self._injected_client = client
 

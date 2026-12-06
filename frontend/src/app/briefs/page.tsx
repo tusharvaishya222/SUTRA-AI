@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
-import { ArrowLeft, CheckCircle2, ShieldCheck } from "lucide-react";
+import { ArrowLeft, CheckCircle2 } from "lucide-react";
 import { fetchBrief } from "@/lib/api-client";
 import type { BriefDocument } from "@/lib/types";
 
@@ -31,78 +31,67 @@ function BriefViewer() {
   }, [briefId]);
 
   return (
-    <main className="mx-auto max-w-2xl space-y-5 p-6 text-slate-100">
+    <main className="mx-auto max-w-2xl space-y-4 px-4 py-6 sm:py-10">
       <Link
         href="/voice"
-        className="inline-flex items-center gap-1.5 text-xs text-sky-400 hover:text-sky-300"
+        className="inline-flex items-center gap-1.5 text-sm text-accent-fg hover:underline"
       >
-        <ArrowLeft className="h-3.5 w-3.5" />
-        Back to Sutra Voice
+        <ArrowLeft className="h-4 w-4" aria-hidden />
+        Back to the call
       </Link>
 
       {error && (
-        <div className="rounded-xl border border-rose-500/40 bg-rose-950/30 p-4 text-sm text-rose-200">
-          {error}
-        </div>
+        <div className="border border-danger border-l-4 bg-danger-soft p-4 text-sm">{error}</div>
       )}
 
       {brief && (
         <article
           data-testid="verified-brief-card"
-          className="space-y-4 rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow"
+          className="space-y-5 border border-line bg-surface p-5 sm:p-8"
         >
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-4">
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-wide text-emerald-400">
-                Verified Client Compatibility Brief
-              </p>
-              <h1 className="text-xl font-bold text-white">
-                {brief.product} · {brief.connector}
-              </h1>
-            </div>
-            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-3 py-1 text-xs font-medium text-emerald-300">
-              <ShieldCheck className="h-3.5 w-3.5" />
-              DLP Verified · Zero Raw Code
-            </span>
-          </div>
+          <header className="space-y-1 border-b border-line pb-4">
+            <p className="text-xs text-fg-muted">Client compatibility brief · as emailed</p>
+            <h1 className="text-xl font-semibold sm:text-2xl">
+              {brief.product} · <span className="font-mono text-lg">{brief.connector}</span>
+            </h1>
+            <p className="inline-flex items-center gap-1.5 text-xs text-ok">
+              <CheckCircle2 className="h-3.5 w-3.5" aria-hidden />
+              Checked for leaks: contains no source code or internal file paths
+            </p>
+          </header>
 
-          <dl className="grid grid-cols-2 gap-3 text-xs">
+          <dl className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
             <div>
-              <dt className="text-slate-400">Brief ID</dt>
-              <dd className="font-mono text-slate-200">{brief.brief_id}</dd>
+              <dt className="text-xs text-fg-muted">Brief ID</dt>
+              <dd className="font-mono">{brief.brief_id}</dd>
             </div>
             <div>
-              <dt className="text-slate-400">Tenant</dt>
-              <dd className="text-slate-200">{brief.tenant_id}</dd>
+              <dt className="text-xs text-fg-muted">Customer</dt>
+              <dd>{brief.tenant_id}</dd>
             </div>
             <div>
-              <dt className="text-slate-400">Recipient</dt>
-              <dd className="text-slate-200">{brief.recipient_email}</dd>
+              <dt className="text-xs text-fg-muted">Sent to</dt>
+              <dd className="break-all">{brief.recipient_email}</dd>
             </div>
             <div>
-              <dt className="text-slate-400">Audit Ref</dt>
-              <dd className="font-mono text-slate-200">{brief.audit_ref ?? "confirmed"}</dd>
+              <dt className="text-xs text-fg-muted">Audit reference</dt>
+              <dd className="break-all font-mono">{brief.audit_ref ?? "confirmed"}</dd>
             </div>
           </dl>
 
-          <div className="space-y-2">
-            <h2 className="text-xs font-semibold uppercase text-slate-400">
-              Verified Summary
-            </h2>
-            <ul className="space-y-1.5 text-sm text-slate-200">
+          <section className="space-y-2">
+            <h2 className="text-sm font-semibold">Summary</h2>
+            <ul className="list-disc space-y-1.5 pl-5 text-sm leading-relaxed">
               {brief.summary_points.map((pt, i) => (
-                <li key={i} className="flex items-start gap-2">
-                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
-                  <span>{pt}</span>
-                </li>
+                <li key={i}>{pt}</li>
               ))}
             </ul>
-          </div>
+          </section>
 
           {brief.citations.length > 0 && (
-            <div className="border-t border-slate-800 pt-3 text-xs text-slate-400">
-              <strong>Role-Safe Proof:</strong> {brief.citations.join(" · ")}
-            </div>
+            <footer className="border-t border-line pt-3 text-xs text-fg-muted">
+              Sources: <span className="font-mono">{brief.citations.join(" · ")}</span>
+            </footer>
           )}
         </article>
       )}

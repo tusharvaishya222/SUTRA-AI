@@ -2,10 +2,11 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Mic, MicOff, Send, Square } from "lucide-react";
+import { FileText, Mic, MicOff, Send, Square } from "lucide-react";
 import { ConfirmationCard } from "@/components/ConfirmationCard";
+import { DiagnosticsDrawer } from "@/components/DiagnosticsDrawer";
+import { GuidedScript, NextStepPrompt, type ScriptStep } from "@/components/GuidedScript";
 import { AGENT_SAMPLE_RATE, makeTonePcm16, pcm16ToWav, peakToDbfs } from "@/lib/audio-test";
-import { NoiseSimulatorToggle } from "@/components/NoiseSimulatorToggle";
 import { ProofPill } from "@/components/ProofPill";
 import { RoleSwitcherBanner } from "@/components/RoleSwitcherBanner";
 import type {
@@ -15,11 +16,12 @@ import type {
 } from "@/lib/types";
 import { SutraVoiceClient, type VoiceServerEvent } from "@/lib/ws-client";
 
+// Demo customers (synthetic tenants from fixtures/synthetic-enterprise/tenants.json).
 const TENANTS = [
-  { id: "finbank", label: "FinBank (PAM 5.4)" },
-  { id: "acmebank", label: "AcmeBank (PAM 5.4)" },
-  { id: "metrotel", label: "MetroTel (PAM 5.3)" },
-  { id: "induspay", label: "IndusPay (PAM 5.4)" },
+  { id: "finbank", name: "FinBank", version: "PAM 5.4" },
+  { id: "acmebank", name: "AcmeBank", version: "PAM 5.4" },
+  { id: "metrotel", name: "MetroTel", version: "PAM 5.3" },
+  { id: "induspay", name: "IndusPay", version: "PAM 5.4" },
 ];
 
 export default function VoicePage() {
@@ -34,22 +36,48 @@ export default function VoicePage() {
     useState<ActionProposalEvent | null>(null);
   const [ttfaMs, setTtfaMs] = useState<number | null>(null);
   const [bargeInMs, setBargeInMs] = useState<number | null>(null);
-  const [bargeInSource, setBargeInSource] = useState<string | null>(null);
   const [voiceMode, setVoiceMode] = useState<string>("text_engine");
+  const [thinking, setThinking] = useState<boolean>(false);
+  const [doneSteps, setDoneSteps] = useState<Set<string>>(() => new Set());
+  const [debug, setDebug] = useState<boolean>(false);
 
   const clientRef = useRef<SutraVoiceClient | null>(null);
   const playbackNodeRef = useRef<AudioWorkletNode | null>(null);
   const playbackCtxRef = useRef<AudioContext | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
+  const transcriptEndRef = useRef<HTMLDivElement | null>(null);
+  const thinkingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Native-audio evidence: bytes of agent PCM received vs samples actually rendered.
   const [audioStats, setAudioStats] = useState({ receivedBytes: 0, playedSamples: 0 });
-  // Speaker self-test: tone samples go through the same worklet, so they are subtracted
+  // Diagnostics test tones go through the same worklet, so they are subtracted
   // from the agent "played" figure; the meter shows the level the worklet actually renders.
   const testSamplesRef = useRef(0);
   const [outputDb, setOutputDb] = useState<number>(-90);
   const meterResetRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [soundTest, setSoundTest] = useState<string | null>(null);
+
+  const speaking = outputDb > -90;
+
+  useEffect(() => {
+    setDebug(new URLSearchParams(window.location.search).get("debug") === "1");
+  }, []);
+
+  useEffect(() => {
+    transcriptEndRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [messages, activeProposal]);
+
+  const stopThinking = useCallback(() => {
+    setThinking(false);
+    if (thinkingTimerRef.current) clearTimeout(thinkingTimerRef.current);
+  }, []);
+
+  const pushSystem = useCallback((text: string, extra: Partial<VoiceTurnMessage> = {}) => {
+    setMessages((prev) => [
+      ...prev,
+      { id: `sys-${Date.now()}-${prev.length}`, speaker: "system", text, ...extra },
+    ]);
+  }, []);
 
   // Agent audio is 24 kHz PCM16. It gets its own playback context, independent of the mic,
   // so replies are audible with the mic off. The context runs at the device's native rate
@@ -88,114 +116,82 @@ export default function VoicePage() {
     [],
   );
 
-  const handleServerEvent = useCallback((event: VoiceServerEvent) => {
-    if (event.type === "session.ready") {
-      setConnected(true);
-      if (event.voice_mode) setVoiceMode(event.voice_mode);
-      return;
-    }
-    if (event.type === "session.degraded") {
-      setVoiceMode("text_engine");
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `degraded-${Date.now()}-${prev.length}`,
-          speaker: "system",
-          text: `Gemini Live unavailable (${event.reason}); answering with the offline text engine.`,
-        },
-      ]);
-      return;
-    }
-    if (event.type === "transcript.final") {
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `${event.turn_id}-${event.speaker}-${prev.length}`,
-          speaker: event.speaker,
-          text: event.text,
-        },
-      ]);
-      return;
-    }
-    if (event.type === "proof.citation") {
-      setMessages((prev) => {
-        const next = [...prev];
-        for (let i = next.length - 1; i >= 0; i -= 1) {
-          if (next[i].speaker === "agent") {
-            next[i] = {
-              ...next[i],
-              citations: event.citations,
-              provenance_dev: event.provenance_dev,
-            };
-            break;
+  const handleServerEvent = useCallback(
+    (event: VoiceServerEvent) => {
+      if (event.type === "session.ready") {
+        setConnected(true);
+        if (event.voice_mode) setVoiceMode(event.voice_mode);
+        return;
+      }
+      if (event.type === "session.degraded") {
+        setVoiceMode("text_engine");
+        pushSystem("Live voice is unavailable right now, so Sutra is answering in text only.");
+        return;
+      }
+      if (event.type === "transcript.final") {
+        if (event.speaker !== "user") stopThinking();
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `${event.turn_id}-${event.speaker}-${prev.length}`,
+            speaker: event.speaker,
+            text: event.text,
+          },
+        ]);
+        return;
+      }
+      if (event.type === "proof.citation") {
+        setMessages((prev) => {
+          const next = [...prev];
+          for (let i = next.length - 1; i >= 0; i -= 1) {
+            if (next[i].speaker === "agent") {
+              next[i] = {
+                ...next[i],
+                citations: event.citations,
+                provenance_dev: event.provenance_dev,
+              };
+              break;
+            }
           }
-        }
-        return next;
-      });
-      return;
-    }
-    if (event.type === "action.proposal") {
-      setActiveProposal(event);
-      return;
-    }
-    if (event.type === "action.result") {
-      setActiveProposal(null);
-      if (event.brief_url) {
-        setMessages((prev) => [
-          ...prev,
-          {
-            id: `res-${Date.now()}-${prev.length}`,
-            speaker: "system",
-            text: `Verified brief sent & staged (${event.brief_id}).`,
+          return next;
+        });
+        return;
+      }
+      if (event.type === "action.proposal") {
+        setActiveProposal(event);
+        return;
+      }
+      if (event.type === "action.result") {
+        stopThinking();
+        setActiveProposal(null);
+        if (event.brief_url) {
+          pushSystem(`Upgrade staged and client brief emailed (${event.brief_id}).`, {
             brief_url: event.brief_url,
-          },
-        ]);
-      } else if (event.ok) {
-        const ticketId = event.ticket?.ticket_id;
-        setMessages((prev) => [
-          ...prev,
-          {
-            id: `exec-${Date.now()}-${prev.length}`,
-            speaker: "system",
-            text: ticketId
-              ? `Done! Action execute ho gaya (${ticketId}).`
-              : "Done! Action execute ho gaya.",
-          },
-        ]);
-      } else if (event.status === "superseded") {
-        setMessages((prev) => [
-          ...prev,
-          {
-            id: `void-${Date.now()}-${prev.length}`,
-            speaker: "system",
-            text: "Pending action voided by interruption — zero changes applied.",
-          },
-        ]);
-      } else if (event.status === "cancelled") {
-        setMessages((prev) => [
-          ...prev,
-          {
-            id: `cancel-${Date.now()}-${prev.length}`,
-            speaker: "system",
-            text: "Action cancelled — zero changes applied.",
-          },
-        ]);
+          });
+        } else if (event.ok) {
+          const ticketId = event.ticket?.ticket_id;
+          pushSystem(ticketId ? `Done. Action carried out (${ticketId}).` : "Done. Action carried out.");
+        } else if (event.status === "superseded") {
+          pushSystem("You interrupted, so the pending action was cancelled. Nothing was changed.");
+        } else if (event.status === "cancelled") {
+          pushSystem("Cancelled. Nothing was changed.");
+        }
+        return;
       }
-      return;
-    }
-    if (event.type === "agent.barge_in") {
-      playbackNodeRef.current?.port.postMessage({ type: "flush" });
-      // Gemini's own "interrupted" signal carries no timing; keep the measured local value.
-      if (event.barge_in_cancel_ms !== null) {
-        setBargeInMs(event.barge_in_cancel_ms);
-        setBargeInSource(event.source ?? null);
+      if (event.type === "agent.barge_in") {
+        playbackNodeRef.current?.port.postMessage({ type: "flush" });
+        // Gemini's own "interrupted" signal carries no timing; keep the measured local value.
+        if (event.barge_in_cancel_ms !== null) {
+          setBargeInMs(event.barge_in_cancel_ms);
+        }
+        return;
       }
-      return;
-    }
-    if (event.type === "metrics.turn") {
-      setTtfaMs(event.ttfa_ms);
-    }
-  }, []);
+      if (event.type === "metrics.turn") {
+        setTtfaMs(event.ttfa_ms);
+      }
+    },
+    [pushSystem, stopThinking],
+  );
 
   useEffect(() => {
     // Unique per page load so two reviewers (or two tabs) never share pending actions.
@@ -203,11 +199,7 @@ export default function VoicePage() {
     const client = new SutraVoiceClient({
       onOpen: () => setConnected(true),
       onClose: () => setConnected(false),
-      onAuthError: (message) =>
-        setMessages((prev) => [
-          ...prev,
-          { id: `auth-${Date.now()}`, speaker: "system", text: `Not connected: ${message}.` },
-        ]),
+      onAuthError: (message) => pushSystem(`Not connected: ${message}.`),
       onEvent: handleServerEvent,
       onAudioChunk: (buf) => {
         const n = buf.byteLength;
@@ -220,7 +212,7 @@ export default function VoicePage() {
     return () => {
       client.disconnect();
     };
-  }, [role, tenantId, noiseProfile, handleServerEvent]);
+  }, [role, tenantId, noiseProfile, handleServerEvent, pushSystem]);
 
   const toggleMic = async () => {
     if (micActive) {
@@ -260,14 +252,9 @@ export default function VoicePage() {
       audioCtxRef.current = ctx;
       setMicActive(true);
     } catch {
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `mic-err-${Date.now()}`,
-          speaker: "system",
-          text: "Microphone unavailable in this browser; use text or quick demo buttons below.",
-        },
-      ]);
+      pushSystem(
+        "The microphone isn't available in this browser. Type instead, or tap a line under Try these.",
+      );
     }
   };
 
@@ -301,7 +288,7 @@ export default function VoicePage() {
       const el = new Audio(url);
       el.onended = () => URL.revokeObjectURL(url);
       await el.play();
-      setSoundTest("Plain <audio> path: 660 Hz tone playing (same route YouTube uses).");
+      setSoundTest("Plain <audio> path: 660 Hz tone playing.");
     } catch (err) {
       setSoundTest(`Plain audio failed: ${(err as Error).message}`);
     }
@@ -313,6 +300,9 @@ export default function VoicePage() {
     void ensurePlayback();
     clientRef.current?.sendUtterance(trimmed);
     setInputText("");
+    setThinking(true);
+    if (thinkingTimerRef.current) clearTimeout(thinkingTimerRef.current);
+    thinkingTimerRef.current = setTimeout(() => setThinking(false), 15000);
   };
 
   const handleBargeIn = () => {
@@ -320,219 +310,245 @@ export default function VoicePage() {
     clientRef.current?.triggerBargeIn();
   };
 
-  const tenantLabel = TENANTS.find((t) => t.id === tenantId)?.label ?? tenantId;
+  const runStep = (step: ScriptStep, text: string) => {
+    if (step.isBargeIn) handleBargeIn();
+    sendUtterance(text);
+    setDoneSteps((prev) => new Set(prev).add(step.id));
+  };
+
+  const tenant = TENANTS.find((t) => t.id === tenantId) ?? TENANTS[0];
+
+  const status = micActive
+    ? "Listening. Speak in Hindi, English or a mix."
+    : speaking
+      ? "Sutra is speaking. Tap Stop, or just talk, to interrupt."
+      : thinking
+        ? "Sutra is checking the code, release notes and this customer's setup…"
+        : "Tap the mic to talk, or type a question.";
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100">
-      <RoleSwitcherBanner
-        role={role}
-        onRoleChange={setRole}
-        activePage="voice"
-      />
+    <div className="min-h-screen">
+      <RoleSwitcherBanner role={role} onRoleChange={setRole} activePage="voice" />
 
-      <main className="mx-auto max-w-2xl space-y-4 p-4">
-        {/* Slide 6 Phone Header */}
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-800 bg-slate-900 px-4 py-3">
-          <div>
-            <p className="text-sm font-semibold text-white">
-              Sutra · Hinglish · {tenantLabel}
-            </p>
-            <p className="text-xs text-slate-400">
-              {connected ? "WebSocket Connected (PCM16)" : "Connecting..."}
+      <main className="mx-auto grid max-w-6xl gap-4 px-4 py-4 sm:py-6 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start">
+        <div className="flex min-w-0 flex-col gap-3">
+          {/* Call context */}
+          <section className="flex flex-col gap-3 border border-line bg-surface px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0">
+              <p className="text-xs text-fg-muted">On a call with</p>
+              <div className="flex flex-wrap items-baseline gap-x-2">
+                <select
+                  aria-label="Active Tenant"
+                  value={tenantId}
+                  onChange={(e) => setTenantId(e.target.value)}
+                  className="-ml-1 rounded border border-transparent bg-transparent px-1 py-0.5 text-lg font-semibold text-fg hover:border-line-strong"
+                >
+                  {TENANTS.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name}
+                    </option>
+                  ))}
+                </select>
+                <span className="text-sm text-fg-muted">{tenant.version}</span>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-fg-muted">
+              <span
+                data-testid="connection-status"
+                data-state={connected ? "connected" : "connecting"}
+                className="inline-flex items-center gap-1.5"
+              >
+                <span
+                  aria-hidden
+                  className={`h-2 w-2 rounded-full ${connected ? "bg-ok" : "bg-line-strong"}`}
+                />
+                {connected ? "Connected" : "Connecting…"}
+              </span>
               {connected && (
-                <span data-testid="voice-mode-badge" className="ml-2 text-slate-500">
-                  · {voiceMode === "gemini_live" ? "Gemini Live" : "Text engine"}
+                <span data-testid="voice-mode-badge">
+                  {voiceMode === "gemini_live" ? "Voice: Gemini Live" : "Text engine (no live voice)"}
                 </span>
               )}
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            <select
-              aria-label="Active Tenant"
-              value={tenantId}
-              onChange={(e) => setTenantId(e.target.value)}
-              className="rounded-md border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-100"
-            >
-              {TENANTS.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.label}
-                </option>
-              ))}
-            </select>
-            <span
-              data-testid="ttfa-badge"
-              className="rounded-full bg-sky-500/15 px-2.5 py-1 text-xs font-medium text-sky-300"
-            >
-              {ttfaMs !== null ? `${(ttfaMs / 1000).toFixed(2)} s to first audio` : "— s to first audio"}
-            </span>
-            {bargeInMs !== null && (
-              <span
-                data-testid="barge-in-badge"
-                data-source={bargeInSource ?? ""}
-                className="rounded-full bg-amber-500/15 px-2 py-1 text-[11px] text-amber-300"
-              >
-                {bargeInSource === "button"
-                  ? `Ruko: stopped in ${bargeInMs} ms`
-                  : `Barge-in: playback stopped ${bargeInMs} ms after you spoke`}
-              </span>
-            )}
-          </div>
-        </div>
-
-        {/* Conversation Transcript */}
-        <div
-          data-testid="voice-transcript"
-          className="min-h-[260px] space-y-3 rounded-2xl border border-slate-800 bg-slate-900/50 p-4"
-        >
-          {messages.length === 0 && (
-            <p className="text-center text-xs text-slate-400">
-              Ask in Hinglish, Hindi, or English — e.g. &quot;PG 16 scram-sha-256 rotation chalega?&quot;
-            </p>
-          )}
-          {messages.map((msg) => (
-            <div
-              key={msg.id}
-              className={`rounded-xl p-3 text-sm ${
-                msg.speaker === "user"
-                  ? "ml-8 bg-sky-500/20 text-sky-100"
-                  : msg.speaker === "system"
-                  ? "border border-emerald-500/40 bg-emerald-950/30 text-emerald-200"
-                  : "mr-6 border border-slate-800 bg-slate-900 text-slate-100"
-              }`}
-            >
-              <p>{msg.text}</p>
-              {msg.brief_url && (
-                <Link
-                  href={msg.brief_url}
-                  data-testid="generated-brief-link"
-                  className="mt-1.5 inline-block text-xs font-semibold text-sky-400 underline hover:text-sky-300"
-                >
-                  Open Verified Client Brief ({msg.brief_url})
-                </Link>
+              {ttfaMs !== null && (
+                <span data-testid="ttfa-badge" className="tabular-nums">
+                  Answered in {(ttfaMs / 1000).toFixed(1)} s
+                </span>
               )}
-              {(msg.citations || msg.provenance_dev) && (
-                <ProofPill
-                  citations={msg.citations ?? []}
-                  provenanceDev={msg.provenance_dev ?? []}
-                />
+              {bargeInMs !== null && (
+                <span data-testid="barge-in-badge" className="tabular-nums">
+                  Stopped in {bargeInMs} ms
+                </span>
               )}
             </div>
-          ))}
-        </div>
+          </section>
 
-        {/* Spoken Read-Back Confirmation Gate Card */}
-        {activeProposal && (
-          <ConfirmationCard
-            proposal={activeProposal}
-            onConfirm={(id) => {
-              void ensurePlayback();
-              clientRef.current?.confirmUi(id, "confirm");
-            }}
-            onCancel={(id) => clientRef.current?.confirmUi(id, "cancel")}
-          />
-        )}
+          {/* Conversation */}
+          <section
+            data-testid="voice-transcript"
+            aria-label="Conversation"
+            aria-live="polite"
+            className="flex min-h-[240px] flex-col gap-3 border border-line bg-surface p-4 sm:min-h-[320px] lg:max-h-[60vh] lg:overflow-y-auto"
+          >
+            {messages.length === 0 && (
+              <div className="m-auto max-w-sm py-6 text-center text-sm text-fg-muted">
+                <p className="font-medium text-fg">Nothing said yet</p>
+                <p className="mt-1">
+                  Ask about {tenant.name}&apos;s setup, for example “Will password rotation work on
+                  PostgreSQL 16?”, or start with step 1 of Try these.
+                </p>
+              </div>
+            )}
+            {messages.map((msg) =>
+              msg.speaker === "system" ? (
+                <div
+                  key={msg.id}
+                  data-speaker="system"
+                  className={`border-l-2 px-3 py-2 text-sm ${
+                    msg.brief_url ? "border-ok bg-ok-soft text-fg" : "border-line-strong bg-sunken text-fg-muted"
+                  }`}
+                >
+                  <p>{msg.text}</p>
+                  {msg.brief_url && (
+                    <Link
+                      href={msg.brief_url}
+                      data-testid="generated-brief-link"
+                      className="mt-1 inline-flex items-center gap-1 text-sm font-medium text-accent-fg underline-offset-2 hover:underline"
+                    >
+                      <FileText className="h-4 w-4" aria-hidden />
+                      Open the client brief
+                    </Link>
+                  )}
+                </div>
+              ) : (
+                <div
+                  key={msg.id}
+                  data-speaker={msg.speaker}
+                  className={`max-w-[92%] text-sm sm:max-w-[85%] ${
+                    msg.speaker === "user" ? "self-end" : "self-start"
+                  }`}
+                >
+                  <p
+                    className={`mb-1 text-xs text-fg-subtle ${msg.speaker === "user" ? "text-right" : ""}`}
+                  >
+                    {msg.speaker === "user" ? "You" : "Sutra"}
+                  </p>
+                  <div
+                    className={`px-3 py-2 leading-relaxed ${
+                      msg.speaker === "user"
+                        ? "bg-accent-soft text-fg"
+                        : "border border-line bg-surface text-fg"
+                    }`}
+                  >
+                    <p className="whitespace-pre-wrap break-words">{msg.text}</p>
+                    {(msg.citations || msg.provenance_dev) && (
+                      <ProofPill
+                        citations={msg.citations ?? []}
+                        provenanceDev={msg.provenance_dev ?? []}
+                      />
+                    )}
+                  </div>
+                </div>
+              ),
+            )}
+            <div ref={transcriptEndRef} />
+          </section>
 
-        {/* Controls: Text Input + Mic + Barge-In */}
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            sendUtterance(inputText);
-          }}
-          className="flex items-center gap-2"
-        >
-          <input
-            type="text"
-            aria-label="Voice or Hinglish Utterance"
-            data-testid="utterance-input"
-            value={inputText}
-            onChange={(e) => setInputText(e.target.value)}
-            placeholder="Type or speak Hinglish / English..."
-            className="flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-sm text-white placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
-          />
-          <button
-            type="submit"
-            data-testid="send-utterance-btn"
-            className="inline-flex items-center gap-1.5 rounded-xl bg-sky-500 px-4 py-2.5 text-sm font-semibold text-slate-950 hover:bg-sky-400"
-          >
-            <Send className="h-4 w-4" />
-            Ask
-          </button>
-          <button
-            type="button"
-            onClick={handleBargeIn}
-            data-testid="barge-in-btn"
-            className="inline-flex items-center gap-1 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2.5 text-xs font-medium text-amber-300 hover:bg-amber-500/20"
-          >
-            <Square className="h-3.5 w-3.5" />
-            Ruko
-          </button>
-          <button
-            type="button"
-            onClick={toggleMic}
-            aria-label="Toggle Microphone"
-            className={`rounded-full p-3 transition ${
-              micActive
-                ? "bg-rose-600 text-white"
-                : "border border-slate-700 bg-slate-900 text-slate-200 hover:border-sky-500"
-            }`}
-          >
-            {micActive ? <MicOff className="h-5 w-5" /> : <Mic className="h-5 w-5" />}
-          </button>
-        </form>
-
-        <p
-          data-testid="audio-stats"
-          data-received-bytes={audioStats.receivedBytes}
-          data-played-samples={audioStats.playedSamples}
-          className="text-[11px] text-slate-500"
-        >
-          Agent audio: {(audioStats.receivedBytes / 48000).toFixed(1)} s received ·{" "}
-          {(Math.max(0, audioStats.playedSamples - testSamplesRef.current) / AGENT_SAMPLE_RATE).toFixed(1)} s played
-        </p>
-
-        <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
-          <button
-            type="button"
-            data-testid="test-sound-agent-btn"
-            onClick={() => void testAgentPathSound()}
-            className="rounded-lg border border-slate-700 px-2 py-1 hover:bg-slate-800"
-          >
-            Test sound (agent path)
-          </button>
-          <button
-            type="button"
-            data-testid="test-sound-plain-btn"
-            onClick={() => void testPlainAudioSound()}
-            className="rounded-lg border border-slate-700 px-2 py-1 hover:bg-slate-800"
-          >
-            Test sound (plain audio)
-          </button>
-          <span className="ml-1">Output level</span>
-          <span
-            data-testid="output-level-meter"
-            data-dbfs={Math.round(outputDb)}
-            className="relative inline-block h-2 w-32 overflow-hidden rounded bg-slate-800"
-            aria-label={`Output level ${Math.round(outputDb)} dBFS`}
-          >
-            <span
-              className="absolute inset-y-0 left-0 bg-emerald-400 transition-[width] duration-100"
-              style={{ width: `${Math.max(0, Math.min(100, ((outputDb + 60) / 60) * 100))}%` }}
+          {activeProposal && (
+            <ConfirmationCard
+              proposal={activeProposal}
+              onConfirm={(id) => {
+                void ensurePlayback();
+                clientRef.current?.confirmUi(id, "confirm");
+              }}
+              onCancel={(id) => clientRef.current?.confirmUi(id, "cancel")}
             />
-          </span>
-          <span className="tabular-nums">{outputDb <= -90 ? "silent" : `${Math.round(outputDb)} dBFS`}</span>
-        </div>
-        {soundTest && (
-          <p data-testid="sound-test-status" className="text-[11px] text-slate-500">
-            {soundTest}
-          </p>
-        )}
+          )}
 
-        <NoiseSimulatorToggle
-          noiseProfile={noiseProfile}
-          onNoiseChange={setNoiseProfile}
-          onQuickUtterance={sendUtterance}
-          onBargeIn={handleBargeIn}
-        />
+          <NextStepPrompt done={doneSteps} onRun={runStep} />
+
+          {/* Composer */}
+          <div className="border border-line bg-surface p-3">
+            <p aria-live="polite" className="mb-2 flex items-center gap-2 text-xs text-fg-muted">
+              {(micActive || speaking || thinking) && (
+                <span aria-hidden className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent" />
+              )}
+              {status}
+            </p>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                sendUtterance(inputText);
+              }}
+              className="flex items-center gap-2"
+            >
+              <button
+                type="button"
+                onClick={toggleMic}
+                aria-label={micActive ? "Turn microphone off" : "Turn microphone on"}
+                aria-pressed={micActive}
+                className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition-colors ${
+                  micActive
+                    ? "bg-danger text-white"
+                    : "bg-accent text-white hover:bg-accent-hover"
+                }`}
+              >
+                {micActive ? <MicOff className="h-5 w-5" /> : <Mic className="h-5 w-5" />}
+              </button>
+              <input
+                type="text"
+                aria-label="Voice or Hinglish Utterance"
+                data-testid="utterance-input"
+                value={inputText}
+                onChange={(e) => setInputText(e.target.value)}
+                placeholder="Or type a question…"
+                className="h-11 min-w-0 flex-1 rounded border border-line-strong bg-surface px-3 text-sm text-fg placeholder:text-fg-subtle focus:border-accent focus:outline-none"
+              />
+              <button
+                type="submit"
+                data-testid="send-utterance-btn"
+                aria-label="Ask"
+                className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded border border-line-strong px-3 text-sm font-medium text-fg hover:bg-sunken"
+              >
+                <Send className="h-4 w-4" aria-hidden />
+                <span className="hidden sm:inline">Ask</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleBargeIn}
+                data-testid="barge-in-btn"
+                aria-label="Stop Sutra (Ruko)"
+                title="Stop Sutra mid-sentence (Ruko)"
+                className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded border border-line-strong px-3 text-sm font-medium text-fg hover:bg-sunken"
+              >
+                <Square className="h-4 w-4" aria-hidden />
+                <span className="hidden sm:inline">Stop</span>
+              </button>
+            </form>
+          </div>
+
+          {debug && (
+            <DiagnosticsDrawer
+              connected={connected}
+              voiceMode={voiceMode}
+              noiseProfile={noiseProfile}
+              onNoiseChange={setNoiseProfile}
+              receivedBytes={audioStats.receivedBytes}
+              playedSamples={audioStats.playedSamples}
+              receivedSeconds={audioStats.receivedBytes / 48000}
+              playedSeconds={
+                Math.max(0, audioStats.playedSamples - testSamplesRef.current) / AGENT_SAMPLE_RATE
+              }
+              outputDb={outputDb}
+              soundTest={soundTest}
+              onTestAgentPath={() => void testAgentPathSound()}
+              onTestPlainAudio={() => void testPlainAudioSound()}
+            />
+          )}
+        </div>
+
+        <aside className="lg:sticky lg:top-4">
+          <GuidedScript done={doneSteps} onRun={runStep} />
+        </aside>
       </main>
     </div>
   );

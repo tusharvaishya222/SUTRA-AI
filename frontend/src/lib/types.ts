@@ -7,13 +7,23 @@ export type Role =
   | "security_lead";
 
 export const ALL_ROLES: { value: Role; label: string }[] = [
-  { value: "support_engineer", label: "Support Engineer" },
-  { value: "field_se", label: "Field / SE" },
-  { value: "partner_tech", label: "Partner Tech" },
-  { value: "l2_support", label: "L2 Support" },
-  { value: "core_dev", label: "Core Dev" },
-  { value: "security_lead", label: "Security Lead" },
+  { value: "support_engineer", label: "Support engineer" },
+  { value: "field_se", label: "Field engineer" },
+  { value: "partner_tech", label: "Partner technician" },
+  { value: "l2_support", label: "L2 support" },
+  { value: "core_dev", label: "Core developer" },
+  { value: "security_lead", label: "Security lead" },
 ];
+
+/** What each role can see, in plain words (mirrors backend/app/core/acl.py). */
+export const ROLE_HINTS: Record<Role, string> = {
+  support_engineer: "Answers cite release notes. Source code stays hidden.",
+  field_se: "Answers cite release notes. Source code stays hidden.",
+  partner_tech: "Answers cite release notes. Source code stays hidden.",
+  l2_support: "Also sees a summary of docs that disagree with the code.",
+  core_dev: "Also sees source file and line, and can fix drifted docs.",
+  security_lead: "Full view. Approves field notes into the knowledge base.",
+};
 
 export interface CodeProvenance {
   repo?: string;
@@ -119,4 +129,29 @@ export interface RepoSyncStatus {
   synced_files_count: number;
   webhook_endpoint: string;
   local_path?: string;
+}
+
+/** A hand-labelled merged openbao/openbao PR (fixtures/drift), without its diff. */
+export interface RealPr {
+  commit_sha: string;
+  short_sha: string;
+  pr_number: number;
+  subject: string;
+  merged: string;
+  area: string;
+  expected_drift: boolean;
+  category: string;
+  evidence: string;
+  commit_url: string;
+}
+
+export type ReplayVerdict = "caught" | "missed" | "false_alarm" | "correctly_clear";
+
+export interface RealPrReplayResult {
+  pr: RealPr;
+  drift_detected: boolean;
+  alert_id: string | null;
+  reason: string;
+  model_id: string;
+  verdict: ReplayVerdict;
 }
