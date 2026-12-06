@@ -40,6 +40,18 @@ function BriefViewer() {
         Back to the call
       </Link>
 
+      {!briefId && (
+        <div className="border border-line bg-surface p-4 text-sm text-fg-muted">
+          No brief selected. Generate a compatibility brief during a voice call to view it here.
+        </div>
+      )}
+
+      {briefId && !brief && !error && (
+        <div className="border border-line bg-surface p-4 text-sm text-fg-muted">
+          Loading client brief…
+        </div>
+      )}
+
       {error && (
         <div className="border border-danger border-l-4 bg-danger-soft p-4 text-sm">{error}</div>
       )}

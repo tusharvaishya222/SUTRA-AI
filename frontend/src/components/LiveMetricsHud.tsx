@@ -12,6 +12,21 @@ export function LiveMetricsHud({ metrics }: LiveMetricsHudProps) {
     return null;
   }
 
+  if (metrics.total_queries === 0) {
+    return (
+      <section
+        data-testid="live-metrics-hud"
+        aria-labelledby="metrics-title"
+        className="flex flex-wrap items-center justify-between gap-2 border border-line bg-surface px-4 py-2.5 text-xs text-fg-muted"
+      >
+        <h2 id="metrics-title" className="font-semibold text-fg">
+          Usage so far
+        </h2>
+        <span>Ask a voice question to populate live latency and resolution metrics.</span>
+      </section>
+    );
+  }
+
   const stats = [
     { label: "Questions asked", value: String(metrics.total_queries) },
     {

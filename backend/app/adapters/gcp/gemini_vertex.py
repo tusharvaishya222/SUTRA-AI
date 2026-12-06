@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
+import logging
 import re
 from typing import Any
 
@@ -15,6 +17,20 @@ from app.core.entities import (
     extract_entities_deterministic,
 )
 from app.ports.ai import DriftClassification
+
+logger = logging.getLogger(__name__)
+
+_DRIFT_SCHEMA: dict[str, Any] = {
+    "type": "OBJECT",
+    "properties": {
+        "drift_detected": {"type": "BOOLEAN"},
+        "severity": {"type": "STRING", "enum": ["high", "medium", "low"]},
+        "doc_claim": {"type": "STRING"},
+        "code_truth": {"type": "STRING"},
+        "reason": {"type": "STRING"},
+    },
+    "required": ["drift_detected", "severity", "doc_claim", "code_truth", "reason"],
+}
 
 _ENTITY_SCHEMA: dict[str, Any] = {
     "type": "OBJECT",
@@ -68,7 +84,7 @@ def _strip_json_fences(raw: str) -> str:
 
 
 class GeminiVertexProvider:
-    """Real Google GenAI / Vertex AI adapter for Gemini 4 Hydrogen, Neon & Embeddings."""
+    """Real Google GenAI / Vertex AI adapter for structured drift analysis, code extraction & embeddings."""
 
     def __init__(self, settings: Settings, client: Any | None = None) -> None:
         self.settings = settings
@@ -113,11 +129,29 @@ class GeminiVertexProvider:
             f"Code path: {code_path}\nDoc path: {doc_path}\n"
             f"Doc excerpt: {doc_excerpt}\nDiff:\n{diff_text[:12000]}"
         )
-        response = client.models.generate_content(
-            model=self.settings.gemini_fast_model,
-            contents=prompt,
-        )
-        parsed = json.loads(_strip_json_fences(response.text))
+        try:
+            response = await asyncio.to_thread(
+                client.models.generate_content,
+                model=self.settings.gemini_fast_model,
+                contents=prompt,
+                config={
+                    "temperature": 0,
+                    "response_mime_type": "application/json",
+                    "response_schema": _DRIFT_SCHEMA,
+                },
+            )
+            parsed = json.loads(_strip_json_fences(response.text))
+        except Exception as exc:  # noqa: BLE001 - keep webhook path resilient to API/JSON faults
+            logger.warning("classify_pr_drift Vertex fallback for %s: %s", code_path, exc)
+            return DriftClassification(
+                drift_detected=False,
+                severity="low",
+                doc_claim=doc_excerpt,
+                code_truth="",
+                reason=f"Drift classifier fallback: {exc}",
+                estimated_cost_inr=0.0,
+                model_id=self.settings.gemini_fast_model,
+            )
         return DriftClassification(
             drift_detected=bool(parsed.get("drift_detected", False)),
             severity=str(parsed.get("severity", "medium")),
@@ -146,7 +180,8 @@ class GeminiVertexProvider:
             f"Question: {text}"
         )
         try:
-            response = self._get_client().models.generate_content(
+            response = await asyncio.to_thread(
+                self._get_client().models.generate_content,
                 model=self.settings.gemini_fast_model,
                 contents=prompt,
                 config={
@@ -163,23 +198,33 @@ class GeminiVertexProvider:
     async def extract_repo_capabilities(
         self, file_path: str, source_code: str
     ) -> list[dict[str, Any]]:
-        """Long-context code-to-capability extraction using Gemini 4 Hydrogen."""
+        """Long-context code-to-capability extraction via Gemini on Vertex AI."""
         client = self._get_client()
         prompt = (
             "Extract a JSON array of capability matrix records "
             "(product, capability_key, auth_mode, min_version, line) from this Go/YAML file.\n"
             f"File: {file_path}\nSource:\n{source_code[:32000]}"
         )
-        response = client.models.generate_content(
-            model=self.settings.gemini_code_model,
-            contents=prompt,
-        )
-        data = json.loads(_strip_json_fences(response.text))
+        try:
+            response = await asyncio.to_thread(
+                client.models.generate_content,
+                model=self.settings.gemini_code_model,
+                contents=prompt,
+                config={
+                    "temperature": 0,
+                    "response_mime_type": "application/json",
+                },
+            )
+            data = json.loads(_strip_json_fences(response.text))
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("extract_repo_capabilities fallback for %s: %s", file_path, exc)
+            return []
         return list(data) if isinstance(data, list) else []
 
     async def embed_text(self, text: str) -> list[float]:
         client = self._get_client()
-        response = client.models.embed_content(
+        response = await asyncio.to_thread(
+            client.models.embed_content,
             model=self.settings.gemini_embedding_model,
             contents=text,
         )

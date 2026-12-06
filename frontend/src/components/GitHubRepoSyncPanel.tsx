@@ -40,33 +40,30 @@ export function GitHubRepoSyncPanel({
             {status?.repo_slug ?? "openbao/openbao"}
           </span>{" "}
           · {status?.capabilities_count ?? 0} capabilities · {status?.codeowners_rules_count ?? 0}{" "}
-          code-owner rules
+          code owners
         </p>
       </div>
 
-      <div className="space-y-3 p-4 text-sm">
+      <div className="space-y-2.5 p-4 text-sm">
         {canSync ? (
           <>
-            <label className="block">
-              <span className="mb-1 block text-xs text-fg-muted">Repository URL</span>
-              <input
-                type="url"
-                aria-label="GitHub Repository URL"
-                data-testid="github-repo-url-input"
-                value={pinned ? (status?.repo_url ?? repoUrl) : repoUrl}
-                readOnly={pinned}
-                onChange={(e) => setRepoUrl(e.target.value)}
-                placeholder="https://github.com/owner/repo"
-                className={`w-full min-w-0 rounded border border-line-strong px-2.5 py-1.5 font-mono text-xs focus:border-accent focus:outline-none ${
-                  pinned ? "bg-sunken text-fg-muted" : "bg-surface"
-                }`}
-              />
-            </label>
-            {pinned && (
+            {pinned ? (
               <p data-testid="repo-pinned-note" className="text-xs text-fg-muted">
-                This shared demo stays on openbao/openbao. Run Sutra locally to sync another
-                repository.
+                Pinned to <span className="font-mono text-fg">{status?.repo_slug ?? "openbao/openbao"}</span> in shared demo.
               </p>
+            ) : (
+              <label className="block">
+                <span className="sr-only">Repository URL</span>
+                <input
+                  type="url"
+                  aria-label="GitHub Repository URL"
+                  data-testid="github-repo-url-input"
+                  value={repoUrl}
+                  onChange={(e) => setRepoUrl(e.target.value)}
+                  placeholder="https://github.com/owner/repo"
+                  className="w-full min-w-0 rounded border border-line-strong bg-surface px-2.5 py-1.5 font-mono text-xs focus:border-accent focus:outline-none"
+                />
+              </label>
             )}
             <div className="flex flex-wrap gap-2">
               <button
@@ -92,7 +89,7 @@ export function GitHubRepoSyncPanel({
             </div>
           </>
         ) : (
-          <p data-testid="repo-sync-locked-banner" className="text-fg-muted">
+          <p data-testid="repo-sync-locked-banner" className="text-xs text-fg-muted">
             Only core developers and security leads can re-sync or test webhooks.
           </p>
         )}
@@ -100,7 +97,6 @@ export function GitHubRepoSyncPanel({
         {status?.last_synced_at && (
           <p className="break-all text-xs text-fg-subtle">
             Last synced {status.last_synced_at}
-            {status.webhook_endpoint ? ` · webhook ${status.webhook_endpoint}` : ""}
           </p>
         )}
       </div>

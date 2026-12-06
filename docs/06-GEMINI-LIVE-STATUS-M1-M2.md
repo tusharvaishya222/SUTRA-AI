@@ -1,7 +1,7 @@
 # 06 — Gemini Live Prototype: Status, Evidence and What Is Left (M1–M4)
 
 **Submission deadline:** 6 December 2026, 11:59 p.m. IST.
-**How to describe the submission:** *Gemini Live on Google Cloud with mocked enterprise actions.*
+**How to describe the submission:** *Gemini Live and an ADK agent on Vertex AI Agent Engine, hosted on Google Cloud, with mocked enterprise actions.*
 
 | Milestone | Scope | Status |
 | :--- | :--- | :--- |
@@ -9,7 +9,9 @@
 | **M2** | Live smoke tests + full FinBank rehearsal with a real mic on Gemini Live | **Done** (5 Dec 2026) |
 | **7-case check** | 5 products × 4 tenants × all outcomes in one Live session | **7/7** on run 3 (6 Dec 2026), see [07 Testing Guide](07-TESTING-GUIDE.md) §C |
 | **M3** | Minimal Cloud Run hosting, reviewer HTTPS/WSS link | **Deployed** 6 Dec 2026 as Cloud Run service `sutra-live` (the URL is shared only in the hackathon submission, never in this repo); no access code; checks without a Live session pass; agent audio confirmed audible on the hosted link (revision `sutra-live-00005-t5l`) |
-| **M4** | Budget/billing verification, handoff report | **Pending** |
+| **M4** | Budget/billing verification, handoff report | **Done** (6 Dec 2026: budget alerts at 25/50/75%; spend covered by promotional credits) |
+| **Agent Engine** | Sutra Decision Agent (ADK) deployed to Vertex AI Agent Engine | **Deployed** (6 Dec 2026: role check passes across 3 identities via `agent-engine-smoke.py`) |
+| **Gemini Enterprise** | Enterprise app registration & SSO chat UI | **Not done** (no Gemini Enterprise app on the project) |
 | Recording | 1–2 minute demo video | **Pending** |
 | Submission | Hackathon form, link, video, description | **Pending** |
 
@@ -17,8 +19,8 @@
 
 ## 1. Scope decision (supersedes the older phase plans in 02/04/05)
 
-- **In scope:** native audio-to-audio with **Gemini Live (`gemini-3.8-live`) on Vertex AI, `us-central1`**, project `bwgemini-516403`, plus minimal hosting (M3).
-- **Out of scope for the submission:** the Gemini Enterprise trial and workspace registration, Vertex AI Agent Engine / Agent Runtime, Cloud SQL, BigQuery, Cloud Storage. `infra/scripts/deploy-agent-engine.py` is kept but **not deployed**.
+- **In scope:** native audio-to-audio with **Gemini Live (`gemini-3.8-live`) on Vertex AI (`us-central1`)**, **Vertex AI Agent Engine** (`gemini-3.5-flash` via `infra/scripts/deploy-agent-engine.py`), plus minimal Cloud Run hosting (M3).
+- **Out of scope for the submission:** the Gemini Enterprise trial and workspace chat registration, Cloud SQL, BigQuery, Cloud Storage.
 - **Hybrid mode (`SUTRA_ENV=hybrid`):** Gemini Live is the **only** cloud call. Text answers, drift and embeddings stay local and deterministic (`TEXT_LLM_PROVIDER=local`, the default). `TEXT_LLM_PROVIDER=vertex` is opt-in.
 - **Enterprise actions are mocked:** staging portal, mailer, Jira, Slack and tenant CRM run as `mock-services` on `127.0.0.1:8010`.
 - **Credentials:** local development uses Application Default Credentials (`gcloud auth application-default login`). No Google keys live in the repo, `.env`, the browser or chat. Hosting (M3) will use a dedicated Cloud Run service account with `roles/aiplatform.user`.

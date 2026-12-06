@@ -21,7 +21,7 @@
 # server, and your gcloud login (ADC) runs this script.
 
 param(
-    [string]$Project = "bwgemini-516403",
+    [string]$Project = $env:GOOGLE_CLOUD_PROJECT,
     [string]$Region = "us-central1",
     [string]$Service = "sutra-live",
     [string]$Repo = "sutra",
@@ -35,6 +35,10 @@ param(
     [string]$AgentRoleMap = "core-dev@sutra.demo=core_dev,support@sutra.demo=support_engineer,partner@sutra.demo=partner_tech",
     [switch]$DryRun
 )
+
+if (-not $Project) {
+    throw "Missing GCP project id. Pass -Project <gcp-project-id> or set GOOGLE_CLOUD_PROJECT."
+}
 
 $ErrorActionPreference = "Continue"   # gcloud writes progress to stderr; check exit codes instead
 $RepoRoot = [System.IO.Path]::GetFullPath("$PSScriptRoot\..\..")

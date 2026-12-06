@@ -64,9 +64,11 @@ export function RoleSwitcherBanner({
               ))}
             </select>
           </label>
-          <p data-testid="role-hint" className="text-xs text-fg-subtle">
-            {ROLE_HINTS[role]}
-          </p>
+          {activePage === "console" && (
+            <p data-testid="role-hint" className="text-xs text-fg-subtle">
+              {ROLE_HINTS[role]}
+            </p>
+          )}
         </div>
       </div>
     </header>

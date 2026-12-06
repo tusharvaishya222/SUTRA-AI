@@ -128,6 +128,30 @@ async def test_gemini_vertex_provider_methods_and_cost() -> None:
     assert vec == [0.1, 0.2, 0.3]
 
 
+async def test_gemini_vertex_provider_malformed_json_fallback() -> None:
+    cfg = Settings(
+        sutra_env="hybrid",
+        gemini_fast_model="gemini-3.5-flash",
+        gemini_code_model="gemini-3.5-flash",
+    )
+
+    class _BadModels:
+        def generate_content(self, *, model: str, contents: str, config: object = None) -> SimpleNamespace:
+            _ = (model, contents, config)
+            return SimpleNamespace(text="not-json {{{", usage_metadata=None)
+
+    provider = GeminiVertexProvider(cfg, client=SimpleNamespace(models=_BadModels()))
+    drift = await provider.classify_pr_drift(
+        diff_text="diff --git a/x.go b/x.go",
+        doc_excerpt="v3.8",
+        code_path="x.go",
+        doc_path="x.mdx",
+    )
+    assert drift.drift_detected is False
+    assert "fallback" in drift.reason.lower()
+    assert await provider.extract_repo_capabilities("x.go", "package x") == []
+
+
 async def test_gcs_artifact_store_and_bigquery_sink() -> None:
     gcs_client = _FakeGCSClient()
     gcs = GCSArtifactStore("gs://sutra-artifacts-test", client=gcs_client)

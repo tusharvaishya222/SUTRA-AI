@@ -176,12 +176,20 @@ export default function ConsolePage() {
               forbidden={driftForbidden}
               items={driftAlerts}
               onFixDoc={async (id) => {
-                await fixDriftAlert(role, id);
-                await loadAll();
+                try {
+                  await fixDriftAlert(role, id);
+                  await loadAll();
+                } catch (err) {
+                  setStatusMessage(err instanceof Error ? err.message : "Failed to mark drift fixed");
+                }
               }}
               onIgnore={async (id) => {
-                await ignoreDriftAlert(role, id);
-                await loadAll();
+                try {
+                  await ignoreDriftAlert(role, id);
+                  await loadAll();
+                } catch (err) {
+                  setStatusMessage(err instanceof Error ? err.message : "Failed to ignore drift alert");
+                }
               }}
               replay={
                 <RealPrReplay prs={realPrs} detector={detector} onReplay={handleReplay} />
@@ -205,13 +213,21 @@ export default function ConsolePage() {
               role={role}
               items={reviewItems}
               onApprove={async (id) => {
-                await approveReviewItem(role, id);
-                setStatusMessage("Approved. Sutra uses this from now on.");
-                await loadAll();
+                try {
+                  await approveReviewItem(role, id);
+                  setStatusMessage("Approved. Sutra uses this from now on.");
+                  await loadAll();
+                } catch (err) {
+                  setStatusMessage(err instanceof Error ? err.message : "Failed to approve item");
+                }
               }}
               onReject={async (id) => {
-                await rejectReviewItem(role, id);
-                await loadAll();
+                try {
+                  await rejectReviewItem(role, id);
+                  await loadAll();
+                } catch (err) {
+                  setStatusMessage(err instanceof Error ? err.message : "Failed to reject item");
+                }
               }}
             />
 

@@ -359,7 +359,7 @@ export default function VoicePage() {
 
   const sendUtterance = (text: string) => {
     const trimmed = text.trim();
-    if (!trimmed) return;
+    if (!trimmed || !connected) return;
     void ensurePlayback();
     clientRef.current?.sendUtterance(trimmed);
     setInputText("");
@@ -428,8 +428,15 @@ export default function VoicePage() {
                 {connected ? "Connected" : "Connecting…"}
               </span>
               {connected && (
-                <span data-testid="voice-mode-badge">
-                  {voiceMode === "gemini_live" ? "Voice: Gemini Live" : "Text engine (no live voice)"}
+                <span
+                  data-testid="voice-mode-badge"
+                  className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] ${
+                    voiceMode === "gemini_live"
+                      ? "bg-ok-soft font-medium text-ok"
+                      : "bg-sunken text-fg-muted"
+                  }`}
+                >
+                  {voiceMode === "gemini_live" ? "Gemini Live" : "Text fallback"}
                 </span>
               )}
               {ttfaMs !== null && (
@@ -453,11 +460,20 @@ export default function VoicePage() {
             className="flex min-h-[240px] flex-col gap-3 border border-line bg-surface p-4 sm:min-h-[320px] lg:max-h-[60vh] lg:overflow-y-auto"
           >
             {messages.length === 0 && (
-              <div className="m-auto max-w-sm py-6 text-center text-sm text-fg-muted">
-                <p className="font-medium text-fg">Nothing said yet</p>
-                <p className="mt-1">
-                  Start with line 1 under Try these, or ask your own question about {tenant.name}.
+              <div className="m-auto max-w-md space-y-3 py-8 text-center">
+                <p className="text-base font-medium text-fg">Ask about {tenant.name}&apos;s setup</p>
+                <p className="text-sm text-fg-muted">
+                  Speak with the mic, type below, or start with a sample question:
                 </p>
+                <button
+                  type="button"
+                  data-testid="quick-start-btn"
+                  disabled={!connected}
+                  onClick={() => sendUtterance("PG 16 md5_tls rotation chalega?")}
+                  className="inline-flex items-center rounded border border-line-strong bg-surface px-3.5 py-2 text-sm font-medium text-accent-fg transition-colors hover:border-accent hover:bg-accent-soft disabled:opacity-50"
+                >
+                  Try: “PG 16 md5_tls rotation chalega?”
+                </button>
               </div>
             )}
             {messages.map((msg) =>
@@ -530,7 +546,7 @@ export default function VoicePage() {
             />
           )}
 
-          <NextStepPrompt done={doneSteps} onRun={runStep} />
+          <NextStepPrompt done={doneSteps} onRun={runStep} disabled={!connected} />
 
           {/* Composer */}
           <div className="border border-line bg-surface p-3">
@@ -566,14 +582,15 @@ export default function VoicePage() {
                 data-testid="utterance-input"
                 value={inputText}
                 onChange={(e) => setInputText(e.target.value)}
-                placeholder="Or type a question…"
+                placeholder="Ask in Hinglish or English…"
                 className="h-11 min-w-0 flex-1 rounded border border-line-strong bg-surface px-3 text-sm text-fg placeholder:text-fg-subtle focus:border-accent focus:outline-none"
               />
               <button
                 type="submit"
                 data-testid="send-utterance-btn"
                 aria-label="Ask"
-                className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded border border-line-strong px-3 text-sm font-medium text-fg hover:bg-sunken"
+                disabled={!connected}
+                className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded border border-line-strong px-3 text-sm font-medium text-fg hover:bg-sunken disabled:opacity-50"
               >
                 <Send className="h-4 w-4" aria-hidden />
                 <span className="hidden sm:inline">Ask</span>
@@ -584,7 +601,11 @@ export default function VoicePage() {
                 data-testid="barge-in-btn"
                 aria-label="Stop Sutra (Ruko)"
                 title="Stop Sutra mid-sentence (Ruko)"
-                className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded border border-line-strong px-3 text-sm font-medium text-fg hover:bg-sunken"
+                className={`inline-flex h-11 shrink-0 items-center gap-1.5 rounded border px-3 text-sm font-medium transition-colors ${
+                  speaking || thinking
+                    ? "border-warn-edge bg-warn-soft text-warn"
+                    : "border-line text-fg-muted hover:bg-sunken hover:text-fg"
+                }`}
               >
                 <Square className="h-4 w-4" aria-hidden />
                 <span className="hidden sm:inline">Stop</span>
@@ -612,8 +633,8 @@ export default function VoicePage() {
           )}
         </div>
 
-        <aside className="lg:sticky lg:top-4">
-          <GuidedScript done={doneSteps} onRun={runStep} />
+        <aside className="hidden lg:sticky lg:top-4 lg:block">
+          <GuidedScript done={doneSteps} onRun={runStep} disabled={!connected} />
         </aside>
       </main>
     </div>

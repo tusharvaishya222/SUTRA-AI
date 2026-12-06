@@ -45,6 +45,7 @@ function Wait-HttpReady([string]$Url, [int]$TimeoutSec = 30) {
 
 try {
     $env:MOCK_SERVICES_URL = "http://127.0.0.1:$MockPort"
+    $env:SESSION_REQUESTS_PER_MIN = "120"
     $env:NEXT_PUBLIC_BACKEND_URL = "http://127.0.0.1:$BackendPort"
     $env:NEXT_PUBLIC_WS_URL = "ws://127.0.0.1:$BackendPort"
     $env:E2E_BASE_URL = "http://127.0.0.1:$FrontendPort"
