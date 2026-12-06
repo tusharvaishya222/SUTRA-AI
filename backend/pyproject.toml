@@ -15,6 +15,8 @@ dependencies = [
     "google-genai>=1.0.0",
     "pyyaml>=6.0.2",
     "python-multipart>=0.0.12",
+    # Runtime, not dev: app.core.audio (DSP filter, synthetic speech cadence) imports it.
+    "numpy>=2.0.0",
 ]
 
 [project.optional-dependencies]
@@ -32,7 +34,6 @@ dev = [
     "pytest-cov>=5.0.0",
     "ruff>=0.7.0",
     "mypy>=1.13.0",
-    "numpy>=2.0.0",
 ]
 
 [tool.pytest.ini_options]

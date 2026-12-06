@@ -1,3 +1,5 @@
+# SUPERSEDED for the hackathon submission by infra/scripts/deploy-live.ps1 (single service,
+# no Cloud SQL). Kept for reference only; do not run.
 param(
     [Parameter(Mandatory = $true)][string]$ProjectId,
     [string]$Region = "us-central1",

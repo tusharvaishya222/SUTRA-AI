@@ -439,7 +439,7 @@ class SutraToolkit:
             "ok": True,
             "audit_ref": audit_ref,
             "brief_id": brief["brief_id"],
-            "brief_url": f"/briefs/{brief['brief_id']}",
+            "brief_url": f"/briefs/?id={brief['brief_id']}",
             "brief": brief_doc,
         }
         if staged_receipt is not None:

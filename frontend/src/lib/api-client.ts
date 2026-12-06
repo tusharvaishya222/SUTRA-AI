@@ -8,38 +8,34 @@ import type {
   Role,
 } from "./types";
 
+// Local dev talks to the backend on :8000. The hosted build (M3) is served by the backend
+// itself, so it is built with NEXT_PUBLIC_BACKEND_URL="" and uses relative URLs (same origin).
 export const BACKEND_URL =
   process.env.NEXT_PUBLIC_BACKEND_URL ?? "http://127.0.0.1:8000";
 
-export const WS_URL =
-  process.env.NEXT_PUBLIC_WS_URL ?? "ws://127.0.0.1:8000";
+/** WebSocket base: explicit env, else derived from the backend URL, else this page's origin. */
+export function wsBaseUrl(
+  backendUrl: string = BACKEND_URL,
+  explicit: string | undefined = process.env.NEXT_PUBLIC_WS_URL,
+  location: { protocol: string; host: string } | undefined =
+    typeof window === "undefined" ? undefined : window.location,
+): string {
+  if (explicit) return explicit.replace(/\/$/, "");
+  if (backendUrl) return backendUrl.replace(/^http/, "ws").replace(/\/$/, "");
+  if (!location) return "";
+  return `${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}`;
+}
 
 // Server-issued sessions: the server checks the persona against its allowlist, mints a
 // unique user id and signs a short-lived token. Roles are never sent as plain headers.
-const ACCESS_CODE_KEY = "sutra_access_code";
 const sessions = new Map<Role, Promise<string>>();
 
-export class AccessCodeRequiredError extends Error {}
-
-async function requestSession(role: Role, accessCode: string | null): Promise<Response> {
-  return fetch(`${BACKEND_URL}/api/session`, {
+async function createSession(role: Role): Promise<string> {
+  const resp = await fetch(`${BACKEND_URL}/api/session`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ role, access_code: accessCode }),
+    body: JSON.stringify({ role }),
   });
-}
-
-async function createSession(role: Role): Promise<string> {
-  const stored = typeof window !== "undefined" ? window.sessionStorage.getItem(ACCESS_CODE_KEY) : null;
-  let resp = await requestSession(role, stored);
-  if (resp.status === 401 && typeof window !== "undefined") {
-    // Hosted demo: ask the reviewer once per tab for the access code.
-    const code = window.prompt("Reviewer access code for the live Sutra demo:");
-    if (!code) throw new AccessCodeRequiredError("Access code required");
-    window.sessionStorage.setItem(ACCESS_CODE_KEY, code.trim());
-    resp = await requestSession(role, code.trim());
-  }
-  if (resp.status === 401) throw new AccessCodeRequiredError("Access code rejected");
   if (!resp.ok) throw new Error(`Session request failed: ${resp.status}`);
   const data = (await resp.json()) as { token: string };
   return data.token;

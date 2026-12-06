@@ -7,7 +7,8 @@
 | :--- | :--- | :--- |
 | **M1** | Offline hardening: hybrid config, server-issued sessions, bounded Live sessions, playback path, honest metrics | **Done** (5 Dec 2026) |
 | **M2** | Live smoke tests + full FinBank rehearsal with a real mic on Gemini Live | **Done** (5 Dec 2026) |
-| **M3** | Minimal Cloud Run hosting, reviewer HTTPS/WSS link | **Pending:** needs a separate deployment approval |
+| **7-case check** | 5 products × 4 tenants × all outcomes in one Live session | **7/7** on run 3 (6 Dec 2026), see [07 Testing Guide](07-TESTING-GUIDE.md) §C |
+| **M3** | Minimal Cloud Run hosting, reviewer HTTPS/WSS link | **Deployed** 6 Dec 2026 as Cloud Run service `sutra-live` (the URL is shared only in the hackathon submission, never in this repo); no access code; checks without a Live session pass; agent audio confirmed audible on the hosted link (revision `sutra-live-00005-t5l`) |
 | **M4** | Budget/billing verification, handoff report | **Pending** |
 | Recording | 1–2 minute demo video | **Pending** |
 | Submission | Hackathon form, link, video, description | **Pending** |
@@ -32,7 +33,7 @@
 - Live failures are labelled on screen (`session.degraded`) and fall back to the deterministic text engine. A failed session is never retried on the same socket.
 
 ### Sessions and cost bounds
-- `POST /api/session` issues a server-signed session token. Roles come from a server-side persona allowlist, with an optional access code; loopback is allowed when no code is set. The WebSocket authenticates with its **first message**, so no token appears in URLs or logs.
+- `POST /api/session` issues a server-signed session token. Roles come from a server-side persona allowlist; there is no access code, and requests are rate-limited per IP. The WebSocket authenticates with its **first message**, so no token appears in URLs or logs.
 - **Gemini Live opens only on a real user turn:** typed text, or voiced mic audio above −40 dBFS. Page loads, `session.start`, silence, health checks, reconnects and bad tokens never open a session (tested).
 - Caps: `MAX_LIVE_SESSIONS` per process, `max_live_sessions_per_user`, and `MAX_VOICE_SESSION_SEC` (watchdog). Closing a session is time-bounded, even when ADK's `run_live` ignores the first cancel.
 
@@ -112,17 +113,44 @@ Rehearsal lines: "FinBank pe Postgres sixteen, scram-sha-256 password rotation c
 
 ## 6. Pending
 
-### M3 — minimal Cloud Run hosting (needs separate deployment approval)
-- [ ] One Cloud Run service serving the UI and the voice gateway over HTTPS/WSS (single origin if practical); mock services not exposed publicly.
-- [ ] SQLite seeded on start; document what resets on restart (pending actions, staged packs, audit log, session budget).
-- [ ] min 0 / max 1 instances, short idle timeout, bounded Live sessions, access code for reviewers.
-- [ ] Runtime service account with `roles/aiplatform.user` only; no keys.
-- [ ] Prove that health checks, page loads, failed auth and reconnect loops start no inference.
-- [ ] Test the real link from a clean browser.
+### M3 — minimal Cloud Run hosting (code ready; deploy needs separate approval)
+- [x] One image (`infra/Dockerfile.live`): static UI export + API + `/ws/voice` on one origin; mock services on `127.0.0.1:8010` inside the container only.
+- [x] SQLite seeded at build time, copied fresh on every start. What resets is listed in [07 §E](07-TESTING-GUIDE.md#what-resets-on-restart-cloud-run-scales-to-zero-when-idle).
+- [x] `deploy-live.ps1`: min 0 / max 1, concurrency 10, 900 s timeout, `LIVE_IDLE_SEC=120`, `MAX_VOICE_SESSION_SEC=300`, `MAX_LIVE_SESSIONS=20` per instance start, 5 per reviewer.
+- [x] Hosted mode refuses to start without a ≥32-char signing secret; `/api/session` is rate-limited per IP. The reviewer access code used at first was removed on 6 Dec 2026 so judges can open the link directly; cost stays bounded by the Live session caps and the time/idle limits.
+- [x] Runtime service account `sutra-live-runtime` with `roles/aiplatform.user` only; no keys created.
+- [x] Offline proof that page loads, health checks and failed auth open no Live session (`tests/integration/test_m3_hosting.py`), plus a local hosted-mode smoke (07 §B).
+- [x] **Deployed** as service `sutra-live` in `us-central1` (URL kept out of the repo). A separate build account `sutra-live-build` (source read, push to the `sutra` repo, log writer) was needed: newer projects build as the default compute account, which could not read its own upload.
+- [x] Hosted checks (6 Dec 2026, on the first, code-gated revision), none of which opened a Live session:
+  - `/api/health` 200 (`/healthz` is reserved by Cloud Run's front end, hence the alias);
+  - `/`, `/voice/`, `/console/` and `/briefs/?id=…` all 200;
+  - `/api/session`: no code 401, wrong code 401, right code 200, disallowed persona 403 (the code is now removed: any allowlisted persona gets 200);
+  - a WSS connection with a bogus token is closed with 4401;
+  - mocks not reachable (`/inspection/state` 404);
+  - in a clean browser the page is a secure context, and every request goes to the single origin;
+  - Cloud Logging: **0** `live session` lines across 22 requests (including 401/403 and the rejected WebSocket);
+  - service settings: max 1 instance (min 0), concurrency 10, timeout 900 s, runtime account `sutra-live-runtime`.
+- [x] Voice on the hosted link: agent audio audible in Chrome on Windows (confirmed by the user, 6 Dec 2026, revision `sutra-live-00005-t5l`). The idle close (07 §E row 7) and the optional 7 cases against the link (row 8) were not run there.
+- [x] Playback fix: the agent-path test tone and replies were silent on a 48 kHz Realtek headphone output while the plain `<audio>` test played. The worklet rendered every sample, but the playback context was forced to 24 kHz. The context now runs at the device's native rate and the worklet resamples 24 kHz → native with linear interpolation (checked in Chrome: 24,000 samples in ≈ 0.98 s at 48 kHz, tone stays at 440 Hz).
+- Deploy fixes found on the way: pnpm pinned (instead of corepack); `numpy` moved from dev to runtime dependencies (the first revision crashed on import).
+- Note: Live budget counters are in memory, so they reset when the instance restarts. With no access code, keeping the URL private (submission only) and the caps above are the only limits.
 
 ### M4 — budget and handoff
-- [ ] Confirm the $50-equivalent budget with 25/50/75% alerts.
-- [ ] Once billing posts: Cost table filtered on the named **promotion**, Live SKUs vs hosting/build shown separately. A pending or empty report is not proof.
+- [x] Budget confirmed (6 Dec 2026, Console → Billing → Budgets & alerts): "BWGemini monthly budget", monthly, ₹4,652 (≈ $50), project BWGemini only, alerts at **25%, 50% and 75%** of actual spend, emailed to billing admins and users. Promotional credits are **not** subtracted, so the alerts track real usage even while the hackathon credit pays for it. No spend cap.
+- [x] Costs posted for 1–6 Dec 2026 (project `bwgemini-516403`, by SKU), every line fully offset by the promotion (subtotal ₹0.00):
+
+  | Service | SKU | Usage | Cost |
+  | :--- | :--- | ---: | ---: |
+  | Vertex AI | Gemini 3.8 Live Text Input | 605,656 | ₹41.99 |
+  | Vertex AI | Gemini 3.8 Live Audio Input | 115,439 | ₹32.01 |
+  | Vertex AI | Gemini 3.8 Live Audio Output | 11,311 | ₹12.55 |
+  | Vertex AI | Gemini 3.8 Live Text Output | 4,591 | ₹1.91 |
+  | Cloud Run | CPU, memory, requests, egress | 77 s CPU, 39 requests | ₹0.19 |
+  | Cloud Build | e2-standard-2 build time | 10.7 min | ₹0.00 |
+  | Artifact Registry | egress | 0 GiB | ₹0.00 |
+  | **Total** | | | **₹88.65** (₹88.47 after ₹0.18 savings) |
+
+  Gemini Live is ≈ 99.8% of the cost; hosting and builds are under ₹0.20. Credit "Marketing - Build with Gemini SU Hackathon India": ₹9,434.53 of ₹9,523 left (₹88.47 used, matching the budget), expires 31 Dec 2026.
 - [ ] Final handoff: commands, files, tests, native-audio evidence, URL/access, remaining verification.
 
 ### Recording (1–2 minutes)

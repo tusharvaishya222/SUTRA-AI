@@ -65,3 +65,6 @@ fixtures/audio/live/*.m4a
 
 # TypeScript incremental build cache
 *.tsbuildinfo
+
+# M3 reviewer access code written by infra/scripts/deploy-live.ps1 (never commit)
+infra/.live-access-code

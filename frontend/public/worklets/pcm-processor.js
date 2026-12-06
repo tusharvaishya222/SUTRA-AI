@@ -46,23 +46,29 @@ class SutraCaptureProcessor extends AudioWorkletProcessor {
   }
 }
 
-// Playback: agent PCM16 at 24 kHz. Must run in a 24 kHz AudioContext (see voice page),
-// otherwise speech plays at the wrong speed and pitch.
+// Playback: agent PCM16 at 24 kHz (processorOptions.inputRate). The context runs at the
+// output device's native rate (often 48 kHz) and this processor resamples with linear
+// interpolation. A context forced to 24 kHz rendered fine but was silent on some Windows
+// devices, while the plain <audio> path played.
 class SutraPlaybackProcessor extends AudioWorkletProcessor {
-  constructor() {
+  constructor(options) {
     super();
+    const opts = (options && options.processorOptions) || {};
+    this.step = (opts.inputRate || 24000) / sampleRate; // input samples per output sample
     this.queue = [];
-    this.offset = 0;
-    this.played = 0; // samples actually rendered from agent audio (evidence for demos/tests)
+    this.pos = 0; // fractional read position inside queue[0]
+    this.consumed = 0; // input samples of finished chunks
+    this.played = 0; // agent input samples actually rendered (evidence for demos/tests)
     this.lastReport = 0;
     this.peak = 0; // loudest rendered sample since the last report (level meter)
     this.port.onmessage = (event) => {
       if (event.data && event.data.type === "flush") {
+        if (this.queue.length) this.consumed += Math.floor(this.pos);
         this.queue = [];
-        this.offset = 0;
+        this.pos = 0;
         return;
       }
-      if (event.data instanceof ArrayBuffer) {
+      if (event.data instanceof ArrayBuffer && event.data.byteLength >= 2) {
         this.queue.push(new Int16Array(event.data));
       }
     };
@@ -79,17 +85,25 @@ class SutraPlaybackProcessor extends AudioWorkletProcessor {
         continue;
       }
       const head = this.queue[0];
-      out[i] = head[this.offset] / 32768;
+      const i0 = Math.floor(this.pos);
+      const frac = this.pos - i0;
+      const s0 = head[i0];
+      let s1 = s0;
+      if (i0 + 1 < head.length) s1 = head[i0 + 1];
+      else if (this.queue.length > 1) s1 = this.queue[1][0];
+      out[i] = (s0 + (s1 - s0) * frac) / 32768;
       const a = out[i] < 0 ? -out[i] : out[i];
       if (a > this.peak) this.peak = a;
-      this.offset += 1;
-      this.played += 1;
-      if (this.offset >= head.length) {
+      this.pos += this.step;
+      while (this.queue.length && this.pos >= this.queue[0].length) {
+        this.pos -= this.queue[0].length;
+        this.consumed += this.queue[0].length;
         this.queue.shift();
-        this.offset = 0;
       }
+      if (this.queue.length === 0) this.pos = 0;
     }
     for (let c = 1; c < output.length; c += 1) output[c].set(out);
+    this.played = this.consumed + (this.queue.length ? Math.floor(this.pos) : 0);
     if (this.played - this.lastReport >= 4800 || (this.queue.length === 0 && this.played !== this.lastReport)) {
       this.lastReport = this.played;
       this.port.postMessage({ type: "played", samples: this.played, peak: this.peak });

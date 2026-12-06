@@ -1,0 +1,59 @@
+# M3: one Cloud Run container = static UI + API + voice gateway (one origin, HTTPS/WSS),
+# with the mock enterprise services on 127.0.0.1 inside the container (never exposed).
+# Build from the repo root:  docker build -f infra/Dockerfile.live .
+# (infra/scripts/deploy-live.ps1 builds it with Cloud Build.)
+
+# ---- 1. Static UI export (same-origin URLs) ----
+FROM node:22-slim AS ui
+WORKDIR /ui
+# pnpm pinned to the version that wrote pnpm-lock.yaml (corepack needs network signature checks)
+RUN npm install -g pnpm@9.15.9
+COPY frontend/package.json frontend/pnpm-lock.yaml ./
+RUN pnpm install --frozen-lockfile
+COPY frontend/ ./
+ENV SUTRA_STATIC_EXPORT=1 \
+    NEXT_PUBLIC_BACKEND_URL= \
+    NEXT_TELEMETRY_DISABLED=1
+RUN pnpm build
+
+# ---- 2. Python runtime: backend + mock services, catalog seeded at build time ----
+FROM python:3.12-slim
+WORKDIR /app
+RUN pip install --no-cache-dir uv
+
+COPY backend/pyproject.toml backend/uv.lock ./backend/
+RUN uv sync --directory /app/backend --frozen --no-dev --extra gcp
+COPY mock-services/pyproject.toml mock-services/uv.lock ./mock-services/
+RUN uv sync --directory /app/mock-services --frozen --no-dev
+
+COPY backend/app ./backend/app
+COPY mock-services/app ./mock-services/app
+COPY fixtures/synthetic-enterprise ./fixtures/synthetic-enterprise
+# Read-only sparse checkout of openbao/openbao: the capability catalog is derived from it
+# here, and CODEOWNERS is read at runtime for find_code_owner. Nothing is written back.
+COPY .cache/openbao-repo ./.cache/openbao-repo
+
+# Seed snapshot. live-start.sh copies it to /tmp on every start, so each instance starts
+# from the same clean state (see docs/07-TESTING-GUIDE.md, "What resets on restart").
+RUN mkdir -p /app/seed \
+ && cd /app/backend \
+ && DATABASE_URL=/app/seed/sutra.db uv run --no-sync python -m app.seed
+
+COPY --from=ui /ui/out ./ui
+COPY infra/live-start.sh ./live-start.sh
+
+ENV PYTHONUNBUFFERED=1 \
+    SUTRA_ENV=hybrid \
+    SUTRA_HOSTED=true \
+    STATIC_DIR=/app/ui \
+    DATABASE_URL=/tmp/sutra.db \
+    ARTIFACT_DIR=/tmp/artifacts \
+    MOCK_SERVICES_URL=http://127.0.0.1:8010 \
+    MOCK_FIXTURES_DIR=/app/fixtures/synthetic-enterprise \
+    TEXT_LLM_PROVIDER=local \
+    VOICE_LIVE_ENABLED=true \
+    GOOGLE_GENAI_USE_VERTEXAI=true
+
+RUN useradd --create-home --uid 10001 sutra && chown -R sutra /app/backend /app/mock-services
+USER sutra
+CMD ["sh", "/app/live-start.sh"]

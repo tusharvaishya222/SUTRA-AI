@@ -1,15 +1,23 @@
 "use client";
 
 import Link from "next/link";
-import { useParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
 import { ArrowLeft, CheckCircle2, ShieldCheck } from "lucide-react";
 import { fetchBrief } from "@/lib/api-client";
 import type { BriefDocument } from "@/lib/types";
 
+// /briefs?id=BRF-1001 (a query parameter, so the page can be statically exported).
 export default function BriefViewerPage() {
-  const params = useParams<{ id: string }>();
-  const briefId = params?.id ?? "";
+  return (
+    <Suspense fallback={null}>
+      <BriefViewer />
+    </Suspense>
+  );
+}
+
+function BriefViewer() {
+  const briefId = useSearchParams()?.get("id") ?? "";
   const [brief, setBrief] = useState<BriefDocument | null>(null);
   const [error, setError] = useState<string | null>(null);
 

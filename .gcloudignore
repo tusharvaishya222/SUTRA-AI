@@ -1,0 +1,26 @@
+# Upload context for `gcloud builds submit` (replaces .gitignore for gcloud). Keep secrets out.
+.git
+.github
+.env
+.env.*
+!.env.example
+**/.venv
+**/node_modules
+**/__pycache__
+**/.pytest_cache
+**/.ruff_cache
+frontend/.next
+frontend/out
+frontend/test-results
+frontend/playwright-report*
+frontend/tsconfig.tsbuildinfo
+backend/data
+backend/.cache
+benchmarks
+docs
+.cache/openbao-history
+.cache/synced-repos
+infra/.live-access-code
+*.pdf
+*.jpeg
+*.wav

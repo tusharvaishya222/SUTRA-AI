@@ -1,4 +1,4 @@
-import { WS_URL, getSessionToken } from "./api-client";
+import { getSessionToken, wsBaseUrl } from "./api-client";
 import type { Role } from "./types";
 
 export type VoiceServerEvent =
@@ -50,7 +50,7 @@ export class SutraVoiceClient {
 
   private open(sessionId: string, token: string, tenantId: string, noiseProfile: string): void {
     // The token goes in the first message, not the URL, so it never lands in proxy logs.
-    const url = `${WS_URL}/ws/voice/${encodeURIComponent(sessionId)}`;
+    const url = `${wsBaseUrl()}/ws/voice/${encodeURIComponent(sessionId)}`;
     const socket = new WebSocket(url);
     socket.binaryType = "arraybuffer";
 

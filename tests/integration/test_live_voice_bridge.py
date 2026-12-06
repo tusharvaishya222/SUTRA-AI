@@ -6,9 +6,11 @@ ConfirmationGate and mock enterprise services through the same hooks run_live() 
 
 from __future__ import annotations
 
+import asyncio
 import importlib.util
 import json
 import sys
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -468,6 +470,27 @@ async def test_late_tool_results_do_not_make_the_model_answer_twice(monkeypatch)
 
 
 @pytest.mark.integration
+async def test_unspoken_meta_comment_is_not_shown_or_counted_as_an_answer(monkeypatch) -> None:
+    """7-case run: Gemini replied to late tool results with an HTML-style note."""
+    bridge, ws = _bare_bridge(monkeypatch)
+    await bridge.push_text("AcmeBank pe InfluxDB 2 bearer token v2 rotation chalega?")
+    await bridge.handle_event(_say("<!-- No response required, waiting for user input. -->"))
+    await bridge.handle_event(_ev(turn_complete=True))
+    assert ws.agent_lines() == []
+    for ev in (
+        _tool_call("c1", "capability_lookup"),
+        _ev(turn_complete=True),
+        _tool_result("c1", "capability_lookup"),
+        _audio(),
+        _say("Haan, AcmeBank v3.9 pe hai. <!-- grounded -->Chalega."),
+        _ev(turn_complete=True),
+    ):
+        await bridge.handle_event(ev)
+    assert ws.audio_frames == 1
+    assert ws.agent_lines() == ["Haan, AcmeBank v3.9 pe hai. Chalega."]
+
+
+@pytest.mark.integration
 async def test_filler_before_a_tool_call_does_not_mute_the_real_answer(monkeypatch) -> None:
     bridge, ws = _bare_bridge(monkeypatch)
     await bridge.push_text("PG 16 chalega?")
@@ -580,3 +603,35 @@ async def test_short_sound_over_the_answer_does_not_restart_the_latency_clock(mo
     await bridge.push_audio(_voiced_frame())
     await bridge.push_audio(_voiced_frame())  # third frame: a real barge-in
     assert bridge._turn_t0 is not None and bridge._turn_t0 != t_before
+
+
+@pytest.mark.integration
+async def test_idle_live_session_is_closed_before_the_hard_limit(monkeypatch) -> None:
+    """A forgotten tab streams silent mic audio; the session must not live for 300 s."""
+    bridge, ws = _bare_bridge(monkeypatch)
+    bridge.container.settings.max_voice_session_sec = 60
+    bridge.container.settings.live_idle_sec = 1
+    bridge._task = asyncio.create_task(asyncio.sleep(3600))  # stands in for run_live
+    t0 = time.monotonic()
+    await asyncio.wait_for(bridge._enforce_time_limit(), timeout=10)
+    assert time.monotonic() - t0 < 5
+    assert bridge._task.done() and not bridge.alive
+    reasons = [e.get("reason") for e in ws.json if e.get("type") == "session.degraded"]
+    assert reasons == ["idle_timeout"]
+
+
+@pytest.mark.integration
+async def test_user_activity_keeps_the_live_session_open(monkeypatch) -> None:
+    bridge, ws = _bare_bridge(monkeypatch)
+    bridge.container.settings.max_voice_session_sec = 60
+    bridge.container.settings.live_idle_sec = 1
+    bridge._task = asyncio.create_task(asyncio.sleep(3600))
+    watchdog = asyncio.create_task(bridge._enforce_time_limit())
+    for _ in range(4):
+        await asyncio.sleep(0.5)
+        bridge._new_user_input()
+    assert not watchdog.done() and bridge.alive
+    await asyncio.wait_for(watchdog, timeout=10)  # then idle -> closed
+    assert [e.get("reason") for e in ws.json if e.get("type") == "session.degraded"] == [
+        "idle_timeout"
+    ]

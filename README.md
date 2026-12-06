@@ -19,7 +19,7 @@
 | Demo recording (1–2 min) | ⏳ Pending |
 | Hackathon submission | ⏳ Pending |
 
-Measured in the M2 rehearsal: median **1.7 s** to first audio, barge-in flush **~80 ms**, *"Haan"* staged exactly one mocked pack, *"Nahi"* blocked execution. Details, evidence and the pending checklists are in [docs/06-GEMINI-LIVE-STATUS-M1-M2.md](docs/06-GEMINI-LIVE-STATUS-M1-M2.md). The phase plan below is the original design; the scope decision in doc 06 supersedes it (no Gemini Enterprise, Agent Engine, Cloud SQL, BigQuery or GCS for the submission).
+Measured in the M2 rehearsal: median **1.7 s** to first audio, barge-in flush **~80 ms**, *"Haan"* staged exactly one mocked pack, *"Nahi"* blocked execution. A 7-case check across 5 products and 4 tenants passed **7/7** on Gemini Live (6 Dec). Details, evidence and the pending checklists are in [docs/06-GEMINI-LIVE-STATUS-M1-M2.md](docs/06-GEMINI-LIVE-STATUS-M1-M2.md); how to test everything is in [docs/07-TESTING-GUIDE.md](docs/07-TESTING-GUIDE.md). The phase plan below is the original design; the scope decision in doc 06 supersedes it (no Gemini Enterprise, Agent Engine, Cloud SQL, BigQuery or GCS for the submission).
 
 ---
 
@@ -80,6 +80,7 @@ To maximize velocity and protect the **\$100 Google Cloud credit pool**, develop
 | [03-TEST-AND-FEEDBACK-VALIDATION-PLAN.md](docs/03-TEST-AND-FEEDBACK-VALIDATION-PLAN.md) | Unit, Integration, Playwright E2E test suites, plus the dedicated **Reviewer Feedback Validation Matrix** (sub-second noisy Hinglish, 100-PR drift at scale, strict ACL red-teaming, spoken confirmation edge cases). |
 | [04-GCP-AND-GEMINI-ENTERPRISE-INTEGRATION.md](docs/04-GCP-AND-GEMINI-ENTERPRISE-INTEGRATION.md) | Colleague IAM & budget setup for the \$100 GCP credits, cost-guard playbook, `gcloud` provisioning, Vertex AI Agent Engine deployment, and Gemini Enterprise registration. |
 | [06-GEMINI-LIVE-STATUS-M1-M2.md](docs/06-GEMINI-LIVE-STATUS-M1-M2.md) | **Current status:** scope decision, what M1/M2 built, measured Gemini Live evidence, how to run the rehearsal, and the pending M3/M4/recording/submission checklists. |
+| [07-TESTING-GUIDE.md](docs/07-TESTING-GUIDE.md) | **How to test:** offline suites, hosted-mode smoke, the 7-case multi-tenant Gemini Live check (7/7), the mic rehearsal, and the hosted-link checklist (M3). |
 | [05-DEMO-RUNBOOK-AND-SCORING-CHECKLIST.md](docs/05-DEMO-RUNBOOK-AND-SCORING-CHECKLIST.md) | Beat-by-beat 3–5 minute live hackathon demo script, 3-tier fallback modes (live mic / WAV injector / offline mock), and final judging verification checklist. |
 
 ---

@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import re
 import time
 from typing import TYPE_CHECKING, Any
 
@@ -31,6 +32,10 @@ if TYPE_CHECKING:
     from app.core.container import SutraContainer
 
 logger = logging.getLogger(__name__)
+
+# Gemini sometimes answers late tool results with an unspoken markup note such as
+# "<!-- No response required, waiting for user input. -->". It is not an answer.
+_META_COMMENT = re.compile(r"<!--.*?(-->|$)", re.DOTALL)
 CLOSE_GRACE_SEC = 2.0
 
 UPLINK_MIME = "audio/pcm;rate=16000"
@@ -86,6 +91,9 @@ class LiveVoiceBridge:
         self._barge_onset: float | None = None
         self._model_speaking = False  # audio received in the current model turn
         self._drop_rest_of_turn = False
+        # Idle close: the browser streams mic audio (mostly silence) for as long as the page is
+        # open, so a forgotten tab would keep a paid session alive until the hard time limit.
+        self._last_activity = time.monotonic()
 
     # ---------- lifecycle ----------
 
@@ -95,14 +103,24 @@ class LiveVoiceBridge:
         self._watchdog = asyncio.create_task(self._enforce_time_limit())
 
     async def _enforce_time_limit(self) -> None:
-        await asyncio.sleep(self.container.settings.max_voice_session_sec)
+        """Close the session at the hard time limit, or earlier when nobody is using it."""
+        settings = self.container.settings
+        limit = settings.max_voice_session_sec
+        idle_limit = getattr(settings, "live_idle_sec", 0) or 0
+        started = time.monotonic()
+        while True:
+            now = time.monotonic()
+            remaining = limit - (now - started)
+            idle_left = idle_limit - (now - self._last_activity) if idle_limit > 0 else remaining
+            if remaining <= 0 or idle_left <= 0:
+                break
+            await asyncio.sleep(min(remaining, idle_left, 1.0))
         if self._task is not None and not self._task.done():
-            self.failed = TimeoutError("session_time_limit")
-            logger.info("live session time limit reached: %s", self.session_id)
+            reason = "session_time_limit" if remaining <= 0 else "idle_timeout"
+            self.failed = TimeoutError(reason)
+            logger.info("live session closed by watchdog (%s): %s", reason, self.session_id)
             with contextlib.suppress(Exception):
-                await self._send(
-                    {"type": "session.degraded", "fallback": "text", "reason": "session_time_limit"}
-                )
+                await self._send({"type": "session.degraded", "fallback": "text", "reason": reason})
             await self.close()
 
     @property
@@ -366,6 +384,7 @@ class LiveVoiceBridge:
                     self._first_audio_ms = max(
                         1, round((time.perf_counter() - self._turn_t0) * 1000)
                     )
+                self._last_activity = time.monotonic()
                 async with self._send_lock:
                     await self.ws.send_bytes(blob.data)
                 if first:
@@ -404,6 +423,7 @@ class LiveVoiceBridge:
     # ---------- helpers ----------
 
     def _new_user_input(self) -> None:
+        self._last_activity = time.monotonic()
         self._answered = False
         self._muted_logged = False
 
@@ -417,7 +437,7 @@ class LiveVoiceBridge:
 
     async def _flush_agent(self, text: str) -> None:
         self._agent_partial.clear()
-        text = text.strip()
+        text = _META_COMMENT.sub("", text).strip()
         if not text:
             return
         # Post-LLM DLP on the displayed transcript (audio is protected upstream by the

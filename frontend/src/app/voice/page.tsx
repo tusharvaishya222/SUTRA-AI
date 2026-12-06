@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Mic, MicOff, Send, Square } from "lucide-react";
 import { ConfirmationCard } from "@/components/ConfirmationCard";
-import { makeTonePcm16, pcm16ToWav, peakToDbfs } from "@/lib/audio-test";
+import { AGENT_SAMPLE_RATE, makeTonePcm16, pcm16ToWav, peakToDbfs } from "@/lib/audio-test";
 import { NoiseSimulatorToggle } from "@/components/NoiseSimulatorToggle";
 import { ProofPill } from "@/components/ProofPill";
 import { RoleSwitcherBanner } from "@/components/RoleSwitcherBanner";
@@ -51,18 +51,20 @@ export default function VoicePage() {
   const meterResetRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [soundTest, setSoundTest] = useState<string | null>(null);
 
-  // Agent audio is 24 kHz PCM16. It gets its own 24 kHz context, independent of the mic,
-  // so replies are audible with the mic off and play at the right speed. Created on the
-  // first user gesture (browser autoplay policy).
+  // Agent audio is 24 kHz PCM16. It gets its own playback context, independent of the mic,
+  // so replies are audible with the mic off. The context runs at the device's native rate
+  // and the worklet resamples from 24 kHz (a context forced to 24 kHz was silent on some
+  // Windows outputs). Created on the first user gesture (browser autoplay policy).
   const ensurePlayback = useCallback(async () => {
     if (playbackCtxRef.current) {
       if (playbackCtxRef.current.state === "suspended") await playbackCtxRef.current.resume();
       return;
     }
-    const ctx = new AudioContext({ sampleRate: 24000 });
+    const ctx = new AudioContext();
     await ctx.audioWorklet.addModule("/worklets/pcm-processor.js");
     const node = new AudioWorkletNode(ctx, "sutra-playback-processor", {
       outputChannelCount: [1],
+      processorOptions: { inputRate: AGENT_SAMPLE_RATE },
     });
     node.port.onmessage = (evt) => {
       if (evt.data?.type === "played") {
@@ -485,7 +487,7 @@ export default function VoicePage() {
           className="text-[11px] text-slate-500"
         >
           Agent audio: {(audioStats.receivedBytes / 48000).toFixed(1)} s received ·{" "}
-          {(Math.max(0, audioStats.playedSamples - testSamplesRef.current) / 24000).toFixed(1)} s played
+          {(Math.max(0, audioStats.playedSamples - testSamplesRef.current) / AGENT_SAMPLE_RATE).toFixed(1)} s played
         </p>
 
         <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-400">

@@ -180,7 +180,7 @@ async def test_ws_voice_finbank_barge_in_acl_and_confirmation_flow(tmp_path: Pat
                 events3, _ = _drain_turn_messages(ws)
                 result = next(e for e in events3 if e.get("type") == "action.result")
                 assert result["ok"] is True
-                assert result["brief_url"].startswith("/briefs/BRF-")
+                assert result["brief_url"].startswith("/briefs/?id=BRF-")
                 assert result["staged_receipt"]["target_version"] == "v3.9"
 
             # Verify mock-services recorded exactly 1 staged pack and 1 sent brief

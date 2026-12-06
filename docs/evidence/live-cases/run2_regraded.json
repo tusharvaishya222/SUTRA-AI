@@ -1,0 +1,238 @@
+{
+  "base_url": "http://127.0.0.1:8000",
+  "session_id": "cases-1796500023",
+  "passed": 6,
+  "total": 7,
+  "results": [
+    {
+      "id": "C1-mysql-finbank-ok",
+      "question": "FinBank pe MySQL 8 caching_sha2_password password rotation chalega kya?",
+      "expect_all": [
+        "v3.8"
+      ],
+      "expect_any": [
+        "chalega",
+        "supported",
+        "haan",
+        "ho jayega",
+        "kaam karega",
+        "possible"
+      ],
+      "expect_events": [],
+      "why": "FinBank has mysql-connector v3.8; supported from v3.8.",
+      "agent_text": "Haan, FinBank pe MySQL 8 caching_sha2_password rotation chalega kyunki wahan mysql-connector v3.8 installed hai. Aap chahein toh latest version v3.9 par bhi upgrade kar sakte hain.",
+      "citations": [
+        "mysql-connector v3.8 release manifest (openbao)",
+        "mysql-connector v3.9 release manifest (openbao)",
+        "Jira PAM-4712"
+      ],
+      "proposal_readback": null,
+      "audio_seconds": 11.41,
+      "first_audio_ms": 11040,
+      "event_types": [
+        "transcript.final",
+        "proof.citation",
+        "proof.citation",
+        "metrics.turn",
+        "transcript.final"
+      ],
+      "missing_required": [],
+      "matched_any": true,
+      "pass": true
+    },
+    {
+      "id": "C2-cassandra-metrotel-upgrade",
+      "question": "MetroTel pe Cassandra 4 tls_verify ke saath password rotation chalega?",
+      "expect_all": [
+        "v3.9"
+      ],
+      "expect_any": [
+        "v3.7",
+        "upgrade",
+        "nahi",
+        "not"
+      ],
+      "expect_events": [],
+      "why": "MetroTel has cassandra-connector v3.7; supported only from v3.9.",
+      "agent_text": "MetroTel pe Cassandra 4 tls_verify ke saath password rotation nahi chalega. Iske liye aapko PAM version 5.4 par upgrade aur cassandra-connector v3.9 chahiye.",
+      "citations": [
+        "cassandra-connector v3.9 release manifest (openbao)",
+        "Jira PAM-4655"
+      ],
+      "proposal_readback": null,
+      "audio_seconds": 10.21,
+      "first_audio_ms": 2664,
+      "event_types": [
+        "transcript.final",
+        "proof.citation",
+        "proof.citation",
+        "metrics.turn",
+        "transcript.final"
+      ],
+      "missing_required": [],
+      "matched_any": true,
+      "pass": true
+    },
+    {
+      "id": "C3-oracle-finbank-upgrade",
+      "question": "FinBank ke Oracle 19c PDB pe reconcile out of sync chalega?",
+      "expect_all": [
+        "v3.9"
+      ],
+      "expect_any": [
+        "v3.8",
+        "upgrade",
+        "nahi",
+        "not"
+      ],
+      "expect_events": [],
+      "why": "FinBank has oracle-connector v3.8; supported only from v3.9.",
+      "agent_text": "FinBank ke Oracle 19c PDB pe reconcile out of sync nahi chalega. Iske liye aapko oracle-connector v3.9 par upgrade karna padega.",
+      "citations": [
+        "oracle-connector v3.9 release manifest (openbao)",
+        "Jira PAM-4835"
+      ],
+      "proposal_readback": null,
+      "audio_seconds": 8.9,
+      "first_audio_ms": 2600,
+      "event_types": [
+        "transcript.final",
+        "proof.citation",
+        "proof.citation",
+        "metrics.turn",
+        "transcript.final"
+      ],
+      "missing_required": [],
+      "matched_any": true,
+      "pass": true
+    },
+    {
+      "id": "C4-valkey-induspay-ok",
+      "question": "IndusPay pe Valkey 7 tls_acl password rotation chalega?",
+      "expect_all": [
+        "v3.8"
+      ],
+      "expect_any": [
+        "chalega",
+        "supported",
+        "haan",
+        "ho jayega",
+        "kaam karega",
+        "possible"
+      ],
+      "expect_events": [],
+      "why": "IndusPay has valkey-connector v3.8; supported from v3.8.",
+      "agent_text": "Haan, IndusPay pe Valkey 7 tls_acl ke saath password rotation chalega kyunki wahan valkey-connector v3.8 installed hai. Aap chahein toh latest version v3.9 par bhi upgrade kar sakte hain.",
+      "citations": [
+        "valkey-connector v3.8 release manifest (openbao)",
+        "valkey-connector v3.9 release manifest (openbao)"
+      ],
+      "proposal_readback": null,
+      "audio_seconds": 11.63,
+      "first_audio_ms": 2183,
+      "event_types": [
+        "transcript.final",
+        "proof.citation",
+        "proof.citation",
+        "metrics.turn",
+        "transcript.final"
+      ],
+      "missing_required": [],
+      "matched_any": true,
+      "pass": true
+    },
+    {
+      "id": "C5-influxdb-acmebank-ok",
+      "question": "AcmeBank pe InfluxDB 2 bearer token v2 rotation chalega?",
+      "expect_all": [
+        "v3.9"
+      ],
+      "expect_any": [
+        "chalega",
+        "supported",
+        "haan",
+        "ho jayega",
+        "kaam karega",
+        "possible"
+      ],
+      "expect_events": [],
+      "why": "AcmeBank has influxdb-connector v3.9; supported only on v3.9.",
+      "agent_text": "Yes, InfluxDB 2 bearer token v2 rotation will work at AcmeBank because they have influxdb-connector v3.9 installed.",
+      "citations": [
+        "influxdb-connector v3.9 release manifest (openbao)"
+      ],
+      "proposal_readback": null,
+      "audio_seconds": 8.1,
+      "first_audio_ms": 1993,
+      "event_types": [
+        "transcript.final",
+        "proof.citation",
+        "proof.citation",
+        "metrics.turn",
+        "transcript.final"
+      ],
+      "missing_required": [],
+      "matched_any": true,
+      "pass": true
+    },
+    {
+      "id": "C6-ssh-metrotel-upgrade",
+      "question": "MetroTel pe Linux SSH ed25519 CA key rotation chalega?",
+      "expect_all": [
+        "v3.6"
+      ],
+      "expect_any": [
+        "v3.7",
+        "upgrade"
+      ],
+      "expect_events": [],
+      "why": "MetroTel has ssh-connector v3.6; supported from v3.7.",
+      "agent_text": "MetroTel pe Linux SSH ed25519 CA key rotation nahi chalega. Iske liye aapko PAM version 5.4 par upgrade aur ssh-connector v3.7 par update karna padega.",
+      "citations": [
+        "ssh-connector v3.7 release manifest (openbao)",
+        "ssh-connector v3.8 release manifest (openbao)",
+        "ssh-connector v3.9 release manifest (openbao)"
+      ],
+      "proposal_readback": null,
+      "audio_seconds": 10.44,
+      "first_audio_ms": 2297,
+      "event_types": [
+        "transcript.final",
+        "proof.citation",
+        "proof.citation",
+        "metrics.turn",
+        "transcript.final"
+      ],
+      "missing_required": [],
+      "matched_any": true,
+      "pass": true
+    },
+    {
+      "id": "C7-mongodb-unverified",
+      "question": "MongoDB 7 pe password rotation chalega kya?",
+      "expect_all": [],
+      "expect_any": [
+        "not verified",
+        "verified nahi",
+        "unverified",
+        "verify nahi",
+        "confirm nahi"
+      ],
+      "expect_events": [],
+      "why": "MongoDB is not in the capability catalog: must say unverified and offer an RFE.",
+      "agent_text": "Kripya batayein aap kis tenant ya environment ke liye MongoDB 7 password rotation check kar rahe hain?",
+      "citations": null,
+      "proposal_readback": null,
+      "audio_seconds": 5.29,
+      "first_audio_ms": 1109,
+      "event_types": [
+        "transcript.final",
+        "metrics.turn",
+        "transcript.final"
+      ],
+      "missing_required": [],
+      "matched_any": false,
+      "pass": false
+    }
+  ]
+}
