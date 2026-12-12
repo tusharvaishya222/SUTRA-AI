@@ -144,12 +144,16 @@ class KnowledgeBuilder:
     async def _repo_sync_records(self, payload: dict[str, Any]) -> list[dict[str, Any]]:
         """Return the capability records a repo_sync review item covers, by id."""
         wanted = set(payload.get("capability_ids") or [])
-        rows = await self.store.lookup_capability(
-            product=str(payload.get("repo_slug") or ""),
-            capability_key="repo_code_truth",
-            approved_only=False,
-        )
-        return [row for row in rows if row["id"] in wanted]
+        lookups = payload.get("lookups") or [[payload.get("repo_slug") or "", "repo_code_truth"]]
+        found: dict[str, dict[str, Any]] = {}
+        for product, capability_key in lookups:
+            rows = await self.store.lookup_capability(
+                product=str(product), capability_key=str(capability_key), approved_only=False
+            )
+            for row in rows:
+                if row["id"] in wanted:
+                    found[row["id"]] = row
+        return list(found.values())
 
     async def _set_repo_sync_review(
         self, payload: dict[str, Any], review_status: str, reviewer: str | None
@@ -163,7 +167,11 @@ class KnowledgeBuilder:
             row["review_status"] = review_status
             row["approved_by"] = reviewer if review_status == "approved" else None
             row["trust_score"] = 0.8 if review_status == "approved" else 0.5
-            row["release_citation"] = f"{repo_slug} ({branch}) code sync, {label}"
+            citation = str(row.get("release_citation") or "")
+            if row.get("capability_key") == "repo_code_truth":
+                row["release_citation"] = f"{repo_slug} ({branch}) code sync, {label}"
+            else:
+                row["release_citation"] = citation.replace("pending review", label)
             row["updated_at"] = datetime.now(UTC).isoformat()
             await self.store.upsert_capability(row)
             updated.append(row["id"])

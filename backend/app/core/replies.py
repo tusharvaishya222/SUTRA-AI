@@ -163,10 +163,10 @@ def _compose_action_executed(facts: dict[str, Any], lang: str) -> str:
         return f"Ho gaya. Staging par{ver_note} lag gaya aur brief {brief_id} email kar diya."
     if ticket_id:
         if lang == "hi":
-            return f"हो गया। RFE ticket {ticket_id} बना दिया गया है।"
+            return f"हो गया। RFE ticket {ticket_id} (mock) बना दिया गया है।"
         if lang == "en":
-            return f"Done. Filed RFE ticket {ticket_id}."
-        return f"Ho gaya. RFE ticket {ticket_id} file kar diya."
+            return f"Done. Filed RFE ticket {ticket_id} (mock)."
+        return f"Ho gaya. RFE ticket {ticket_id} (mock) file kar diya."
     if staged_ver:
         if lang == "hi":
             return f"हो गया। Staging पर {staged_ver} stage कर दिया गया है।"

@@ -441,3 +441,50 @@ async def test_old_sqlite_review_queue_is_rebuilt_to_take_repo_sync_items(tmp_pa
     )
     ids = {i["id"] for i in await store.list_review_items()}
     assert ids == {"rev-old", new_id}
+
+
+async def test_openbao_fork_under_another_name_waits_for_review(tmp_path: Path) -> None:
+    """Only the canonical demo repo is auto-approved; a fork's records never replace it."""
+    if not (OPENBAO_DIR / "CODEOWNERS").is_file():
+        pytest.skip("openbao checkout not present")
+    db_file = tmp_path / "fork.db"
+    container = build_container(
+        settings=Settings(sutra_env="mock", database_url=str(db_file)),
+        db_path=db_file,
+        artifact_dir=tmp_path / "artifacts",
+        repo_dir=OPENBAO_DIR,
+    )
+    await container.store.initialize()
+    await container.repo_sync.sync_repo(
+        repo_url="https://github.com/openbao/openbao", skip_network=True
+    )
+    canonical = await container.store.lookup_capability(
+        product="PostgreSQL 16", capability_key="rotate_password", approved_only=True
+    )
+    assert canonical
+
+    container.repo_sync.cache_root = tmp_path / "synced"
+    container.repo_sync.cache_root.mkdir()
+    (container.repo_sync.cache_root / "acme__openbao").symlink_to(OPENBAO_DIR)
+    status = await container.repo_sync.sync_repo(
+        repo_url="https://github.com/acme/openbao", skip_network=True
+    )
+    assert status["review_item_id"] is not None
+
+    approved_after = await container.store.lookup_capability(
+        product="PostgreSQL 16", capability_key="rotate_password", approved_only=True
+    )
+    assert {r["id"] for r in approved_after} == {r["id"] for r in canonical}
+    everything = await container.store.lookup_capability(
+        product="PostgreSQL 16", capability_key="rotate_password", approved_only=False
+    )
+    fork_rows = [r for r in everything if r["id"].startswith("fork-acme-openbao-")]
+    assert fork_rows and all(r["review_status"] == "pending" for r in fork_rows)
+
+    item = await container.store.approve_review_item(status["review_item_id"], reviewer="lead-1")
+    promoted = await container.knowledge_builder.promote_review_item(item, approver="lead-1")
+    assert set(promoted["capability_ids"]) >= {r["id"] for r in fork_rows}
+    now_approved = await container.store.lookup_capability(
+        product="PostgreSQL 16", capability_key="rotate_password", approved_only=True
+    )
+    assert {r["id"] for r in fork_rows} <= {r["id"] for r in now_approved}

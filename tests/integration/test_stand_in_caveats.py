@@ -129,3 +129,18 @@ async def test_verified_answer_labels_its_ticket_citation_mock(tmp_path) -> None
     proof = [e for e in events if e["type"] == "proof.citation"][-1]
     jira = [c for c in proof["citations"] if c.startswith("Jira ")]
     assert jira and all(c.endswith("(mock)") for c in jira)
+
+
+@pytest.mark.parametrize(
+    ("lang", "expected"),
+    [
+        ("en", "Filed RFE ticket RFE-7 (mock)."),
+        ("hi-Latn", "RFE ticket RFE-7 (mock) file kar diya."),
+        ("hi", "RFE ticket RFE-7 (mock) बना दिया गया है।"),
+    ],
+)
+def test_filed_rfe_reply_says_mock(lang: str, expected: str) -> None:
+    reply = compose_grounded_reply(
+        {"outcome": "action_executed", "action_result": {"ticket": {"ticket_id": "RFE-7"}}}, lang
+    )
+    assert expected in reply

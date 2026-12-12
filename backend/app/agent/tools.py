@@ -666,7 +666,13 @@ class SutraToolkit:
             requester=self.user_ctx.user_id,
             idempotency_key=audit_ref,
         )
-        return {"ok": True, "audit_ref": audit_ref, "ticket": ticket}
+        return {
+            "ok": True,
+            "audit_ref": audit_ref,
+            "ticket": ticket,
+            # The RFE lands in the mock Jira service, so the spoken ID must say so.
+            "ticket_label": f"{ticket.get('ticket_id', 'RFE')} (mock)",
+        }
 
     async def execute_confirmed_action(self, action_id: str) -> dict[str, Any]:
         """Execute a previously proposed action, only after the user confirmed it aloud.
