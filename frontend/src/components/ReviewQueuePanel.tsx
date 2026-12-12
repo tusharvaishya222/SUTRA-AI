@@ -7,6 +7,12 @@ interface ReviewQueuePanelProps {
   onReject: (itemId: string) => void;
 }
 
+const REVIEW_ITEM_LABELS: Record<ReviewQueueItem["item_type"], string> = {
+  field_voice_note: "Field note",
+  pr_capability_update: "Connector change from a PR",
+  repo_sync: "Repo code sync",
+};
+
 export function ReviewQueuePanel({
   role,
   items,
@@ -26,7 +32,7 @@ export function ReviewQueuePanel({
           Review queue
         </h2>
         <p className="mt-0.5 text-xs text-fg-muted">
-          Sutra won&apos;t use field notes or PR changes until a security lead approves them.
+          Sutra won&apos;t use field notes, PR changes or repo syncs until a security lead approves them.
           {canApprove ? " You can approve." : ""}
         </p>
       </div>
@@ -47,7 +53,7 @@ export function ReviewQueuePanel({
               >
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                   <span className="font-medium">
-                    {item.item_type === "field_voice_note" ? "Field note" : "Connector change from a PR"}
+                    {REVIEW_ITEM_LABELS[item.item_type] ?? "Knowledge-base change"}
                   </span>
                   <span className="text-fg-muted">
                     {item.status} · trust {(item.trust_score * 100).toFixed(0)}%

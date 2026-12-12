@@ -66,7 +66,7 @@ export interface DriftAlertItem {
 
 export interface ReviewQueueItem {
   id: string;
-  item_type: "pr_capability_update" | "field_voice_note";
+  item_type: "pr_capability_update" | "field_voice_note" | "repo_sync";
   payload: Record<string, unknown>;
   submitted_by: string;
   source_role: string;
@@ -144,6 +144,8 @@ export interface RepoSyncStatus {
   local_path?: string;
   /** Shared hosted demo: syncing is limited to openbao/openbao. */
   pinned?: boolean;
+  /** Set after a sync of another repo: its records wait for a security lead in the review queue. */
+  review_item_id?: string | null;
 }
 
 /** A hand-labelled merged openbao/openbao PR (fixtures/drift), without its diff. */

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import re
 from datetime import UTC, datetime
 from pathlib import Path
@@ -261,8 +262,14 @@ class GitHubRepoSyncService:
         repo_url: str,
         branch: str = "main",
         skip_network: bool = False,
+        submitted_by: str = "system",
+        source_role: str = "core_dev",
     ) -> dict[str, Any]:
-        """Validate, sync/pull, and re-index a GitHub repository into Sutra."""
+        """Validate, sync/pull, and re-index a GitHub repository into Sutra.
+
+        Records from an ad-hoc repo stay pending, and the sync puts one item in the
+        security lead's review queue; approving it makes those records count.
+        """
         repo_slug, canonical_url = validate_github_repo_url(repo_url)
         clean_branch = re.sub(r"[^A-Za-z0-9_./-]", "", branch.strip()) or "main"
 
@@ -335,6 +342,14 @@ class GitHubRepoSyncService:
         for cap in capabilities:
             await self.store.upsert_capability(cap)
 
+        review_item_id = await self._queue_sync_review(
+            repo_slug,
+            clean_branch,
+            [cap for cap in capabilities if cap.get("review_status") == "pending"],
+            submitted_by=submitted_by,
+            source_role=source_role,
+        )
+
         codeowners_path = target_dir / "CODEOWNERS"
         if codeowners_path.is_file():
             self.codeowners.reload(codeowners_path)
@@ -353,4 +368,50 @@ class GitHubRepoSyncService:
         self.local_path = target_dir
         self.codeowners_rules_count = len(self.codeowners.rules)
 
-        return self.get_status(include_local_path=True)
+        status = self.get_status(include_local_path=True)
+        status["review_item_id"] = review_item_id
+        return status
+
+    async def _queue_sync_review(
+        self,
+        repo_slug: str,
+        branch: str,
+        pending: list[dict[str, Any]],
+        *,
+        submitted_by: str,
+        source_role: str,
+    ) -> str | None:
+        """Put one review item for this sync in the security lead's queue.
+
+        A repeat sync of the same repo and branch while an item still waits updates
+        nothing new: the waiting item already covers those record ids.
+        """
+        if not pending:
+            return None
+        capability_ids = [cap["id"] for cap in pending]
+        for item in await self.store.list_review_items(status="pending"):
+            if item.get("item_type") != "repo_sync":
+                continue
+            raw = item.get("payload_json")
+            payload = json.loads(raw) if isinstance(raw, str) else dict(raw or {})
+            if payload.get("repo_slug") == repo_slug and payload.get("branch") == branch:
+                if set(capability_ids) <= set(payload.get("capability_ids") or []):
+                    return str(item["id"])
+        return await self.store.enqueue_review_item(
+            {
+                "item_type": "repo_sync",
+                "payload_json": {
+                    "repo_slug": repo_slug,
+                    "branch": branch,
+                    "capability_ids": capability_ids,
+                    "summary": (
+                        f"Code sync of {repo_slug} ({branch}): {len(capability_ids)} files "
+                        "would count as evidence in answers once approved."
+                    ),
+                },
+                "submitted_by": submitted_by,
+                "source_role": source_role,
+                "trust_score": 0.5,
+                "status": "pending",
+            }
+        )

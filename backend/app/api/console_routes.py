@@ -76,6 +76,8 @@ async def sync_github_repo(
             repo_url=body.repo_url,
             branch=body.branch,
             skip_network=body.skip_network,
+            submitted_by=user_ctx.user_id,
+            source_role=user_ctx.role,
         )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
@@ -90,6 +92,7 @@ async def sync_github_repo(
                 "repo_slug": synced["repo_slug"],
                 "branch": synced["branch"],
                 "capabilities_count": synced["capabilities_count"],
+                "review_item_id": synced.get("review_item_id"),
             },
         }
     )
@@ -304,6 +307,16 @@ async def reject_review_item(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Pending review item not found",
         )
+    rejected = await container.knowledge_builder.reject_review_item(item, reviewer=user_ctx.user_id)
+    await container.store.append_audit_log(
+        {
+            "session_id": "console",
+            "user_id": user_ctx.user_id,
+            "user_role": user_ctx.role,
+            "event_type": "review_rejected",
+            "details_json": {"item_id": item_id, "capability_ids": rejected},
+        }
+    )
     return {"item": item}
 
 
