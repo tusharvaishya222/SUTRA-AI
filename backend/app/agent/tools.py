@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 import httpx
 
-from app.agent.repo_scanner import project_repo_scan, scan_repository
+from app.agent.repo_scanner import project_repo_scan, scan_repository_async
 from app.core.acl import (
     PermissionDeniedError,
     assert_permission,
@@ -37,6 +37,9 @@ def _raw_args(
         "connector": connector,
     }
 
+
+# Metadata that can carry repository paths; never returned to non-developer roles.
+_DEV_ONLY_METADATA_KEYS = frozenset({"file", "path", "line", "symbol", "code_provenance", "dev_only"})
 
 _KEY_HINTS: dict[str, tuple[str, ...]] = {
     "rotate_password": ("password", "passwd", "credential"),
@@ -157,8 +160,13 @@ class SutraToolkit:
             p for p in (project_jira_caveat(c, self.user_ctx) for c in raw_caveats) if p is not None
         ]
 
-        scan_query = " ".join(x for x in (product, capability_key, auth_mode or "", query or "") if x)
-        raw_scan = scan_repository(
+        # When the graph already answered, scan only on the structured fields so the result is
+        # cached across turns; the caller's free text only widens the search for unknown asks.
+        scan_parts = (product, capability_key, auth_mode or "")
+        if not projected_caps:
+            scan_parts = (*scan_parts, query or "")
+        scan_query = " ".join(x for x in scan_parts if x)
+        raw_scan = await scan_repository_async(
             self.container.repo_sync.local_path,
             self.container.repo_sync.repo_slug,
             query=scan_query,
@@ -170,6 +178,8 @@ class SutraToolkit:
 
         if not projected_caps:
             if raw_scan["evidence_found"]:
+                # Keyword mentions are a lead, not a verdict: support stays unconfirmed and the
+                # caller is still offered an RFE to the code owner.
                 dev_prov = (
                     [m["file_line"] for m in raw_scan.get("code_matches", [])[:3]]
                     if self.user_ctx.can_view_code_provenance
@@ -185,6 +195,13 @@ class SutraToolkit:
                 )
                 return {
                     "status": "repo_matched",
+                    "confirmed": False,
+                    "message": (
+                        f"The capability graph has no entry for this. The synced repository "
+                        f"({projected_scan['repo_slug']}) mentions these terms, but mentions do not "
+                        "confirm support. Say support could not be verified, never that it is "
+                        "supported or unsupported, and offer to file an RFE with the code owner."
+                    ),
                     "repo_scan": projected_scan,
                     "capabilities": [],
                     "caveats": projected_cavs,
@@ -243,7 +260,7 @@ class SutraToolkit:
         synced repository. Returns role-safe scan counts and citations (plus file:line provenance
         for developer roles only).
         """
-        raw_scan = scan_repository(
+        raw_scan = await scan_repository_async(
             self.container.repo_sync.local_path,
             self.container.repo_sync.repo_slug,
             query=query,
@@ -326,23 +343,37 @@ class SutraToolkit:
         top_k: int = 5,
     ) -> dict[str, Any]:
         """Search approved capabilities, release manifests, field notes, and public caveats."""
-        hits = await self.container.vectors.search(query, top_k=top_k)
+        can_see_code = self.user_ctx.can_view_code_provenance
+        # Over-fetch so dropping dev-only source documents still leaves top_k hits.
+        hits = await self.container.vectors.search(query, top_k=top_k if can_see_code else top_k * 3)
         safe_hits: list[dict[str, Any]] = []
         for hit in hits:
+            metadata = dict(hit.get("metadata") or {})
+            if not can_see_code and (
+                metadata.get("dev_only") or metadata.get("type") == "repo_source"
+            ):
+                # Raw source excerpts are developer-only; DLP alone misses plain code.
+                continue
             scan = await enforce_dlp(
                 hit["text"],
                 self.user_ctx,
                 self.container.store,
                 self.session_id,
             )
+            if not can_see_code:
+                metadata = {
+                    k: v for k, v in metadata.items() if k not in _DEV_ONLY_METADATA_KEYS
+                }
             safe_hits.append(
                 {
                     "doc_id": hit["doc_id"],
                     "score": hit["score"],
                     "text": scan.sanitized_text,
-                    "metadata": hit["metadata"],
+                    "metadata": metadata,
                 }
             )
+            if len(safe_hits) >= top_k:
+                break
         return {"hits": safe_hits}
 
     async def propose_action(

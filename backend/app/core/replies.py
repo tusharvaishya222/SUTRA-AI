@@ -4,6 +4,9 @@ from __future__ import annotations
 
 from typing import Any
 
+# The exact Hinglish line the voice agent uses when support cannot be verified.
+UNVERIFIED_HINGLISH_LINE = "Is configuration ka support main verify nahi kar saka."
+
 
 def _lang_bucket(language: str) -> str:
     if language == "hi":
@@ -67,26 +70,40 @@ def _compose_needs_upgrade(facts: dict[str, Any], lang: str) -> str:
 
 
 def _compose_repo_matched(facts: dict[str, Any], lang: str) -> str:
+    """Keyword mentions in the repo are a lead, not proof: say so and offer the RFE."""
     scan = facts.get("repo_scan") or {}
     repo_slug = str(scan.get("repo_slug") or "repository")
     code_cnt = int(scan.get("code_match_count") or 0)
     doc_cnt = int(scan.get("doc_match_count") or 0)
-    terms = ", ".join(str(t) for t in (scan.get("matched_terms") or [])[:4])
+    product = str(facts.get("product") or "").strip()
+    auth = str(facts.get("auth_mode") or "").strip()
+    terms = ", ".join(str(t) for t in (scan.get("matched_terms") or [])[:3])
+    if product and auth and auth not in ("unknown", "default"):
+        target = f"{product} ({auth})"
+    else:
+        target = product or terms or "this"
+    owner = str(facts.get("owner") or "").strip()
     provenance = [str(p) for p in (facts.get("provenance_dev") or []) if p]
     loc = f" ({', '.join(provenance[:2])})" if provenance else ""
 
     if lang == "hi":
-        detail = f" ({terms})" if terms else ""
+        who = owner or "code owner"
         return (
-            f"{repo_slug} repo scan में {code_cnt} code और {doc_cnt} doc matches मिले{detail}{loc}।"
+            f"{repo_slug} में {target} के {code_cnt} code और {doc_cnt} doc mentions मिले{loc}, "
+            f"पर इससे support की पुष्टि नहीं होती। क्या {who} को RFE file करूँ?"
         )
     if lang == "en":
-        detail = f" for {terms}" if terms else ""
+        who = owner or "the code owner"
         return (
-            f"Scanned {repo_slug} and found {code_cnt} code and {doc_cnt} doc matches{detail}{loc}."
+            f"I found {code_cnt} code and {doc_cnt} doc mentions of {target} in {repo_slug}{loc}, "
+            f"but mentions don't confirm support, so support could not be verified. "
+            f"Should I file an RFE with {who}?"
         )
-    detail = f" ({terms})" if terms else ""
-    return f"{repo_slug} repo scan mein {code_cnt} code aur {doc_cnt} doc matches mile{detail}{loc}."
+    who = owner or "Code owner"
+    return (
+        f"{repo_slug} mein {target} ke {code_cnt} code aur {doc_cnt} doc mentions mile{loc}, "
+        f"par isse support confirm nahi hota, isliye verify nahi kar sakta. {who} ko RFE file karun?"
+    )
 
 
 def _compose_unverified(facts: dict[str, Any], lang: str) -> str:
@@ -190,12 +207,12 @@ def compose_grounded_reply(facts: dict[str, Any], language: str = "en") -> str:
             return "Cancelled. Nothing was staged or sent."
         return "Theek hai, cancel kar diya. Kuch stage ya send nahi hua."
     if outcome == "confirm_failed":
-        reason = str(facts.get("error") or "confirmation_error")
+        # Internal error codes (e.g. PAYLOAD_HASH_MISMATCH) stay in logs, never in speech.
         if lang == "hi":
-            return f"पुष्टि नहीं हो सकी ({reason})। कृपया फिर से प्रयास करें।"
+            return "यह confirm नहीं हो पाया। एक बार फिर बोलिए।"
         if lang == "en":
-            return f"Could not confirm ({reason}). Please try again."
-        return f"Confirm nahi ho paya ({reason}). Ek baar phir boliye."
+            return "That couldn't be confirmed. Please say it again."
+        return "Yeh confirm nahi ho paya. Ek baar phir boliye."
     if outcome == "reprompt":
         action_type = str(facts.get("action_type") or "action")
         if lang == "hi":

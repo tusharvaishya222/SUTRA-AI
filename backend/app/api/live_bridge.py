@@ -29,6 +29,7 @@ from app.core.confirmation import (
     is_new_request,
 )
 from app.core.dlp import enforce_dlp
+from app.core.replies import UNVERIFIED_HINGLISH_LINE
 from app.core.telemetry import estimate_turn_cost_inr
 
 if TYPE_CHECKING:
@@ -62,10 +63,11 @@ STALL_NUDGE_SEC = 3.0
 # user gets no card to approve. If it hasn't filed it this long after saying it, it is told to.
 RFE_NUDGE_SEC = 2.0
 RFE_NUDGE_NOTE = (
-    "The capability lookup and repository scan found no matching evidence, so compatibility is "
-    "unverified. Call propose_action with action_type create_rfe_ticket to show the pending RFE "
-    "card. Clearly tell the user that support could not be verified, ask whether to file an RFE "
-    "with the code owner, and wait for confirmation."
+    "The capability lookup found no verified entry (a repository mention is not proof). "
+    "Compatibility is unknown. "
+    "Call propose_action with action_type create_rfe_ticket to show the pending RFE card. "
+    f'After the proposal succeeds, use "{UNVERIFIED_HINGLISH_LINE}" if you have not already '
+    'said it correctly. Then ask "Code owner ko RFE file karun?" and wait for confirmation.'
 )
 STALL_NUDGE_NOTE = (
     "You have all the tool results. Answer the user's last question now in one or two short "
@@ -470,7 +472,7 @@ class LiveVoiceBridge:
                 self._last_tool_result_at = time.monotonic()
                 self._spoke_since_tool_result = False
                 resp = fr.response or {}
-                if fr.name == "capability_lookup" and resp.get("status") == "unverified":
+                if fr.name == "capability_lookup" and resp.get("status") in ("unverified", "repo_matched"):
                     self._unverified_in_turn = True
                 logger.info(
                     "live tool result %s status=%s ok=%s error=%s",
@@ -598,8 +600,12 @@ class LiveVoiceBridge:
         self._send_note(STALL_NUDGE_NOTE)
 
     def _send_note(self, note: str) -> None:
-        """Tell the model what happened on screen without overriding the user's language."""
-        note += " Reply concisely in the user's language (defaulting to Hinglish in the same Indian accent as before)."
+        """Tell the model what happened on screen. Notes are in English, so remind it that
+        its spoken reply stays in Hinglish (otherwise it tends to switch language and accent)."""
+        note += (
+            " Reply to the user in Hinglish, in the same Indian accent as before, unless they "
+            "asked for English or are speaking Hindi in Devanagari."
+        )
         self.queue.send_content(types.Content(role="user", parts=[types.Part(text=note)]))
 
     def _new_user_input(self) -> None:

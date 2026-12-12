@@ -6,9 +6,9 @@
 
 ---
 
-## Current Status (6 Dec 2026)
+## Current Status (12 Dec 2026)
 
-**Submission:** *Gemini Live and an ADK agent on Vertex AI Agent Engine, hosted on Google Cloud, with mocked enterprise actions* (deadline **6 Dec 2026, 11:59 p.m. IST**).
+**Submission:** *Gemini Live and an ADK agent on Vertex AI Agent Engine, hosted on Google Cloud, with mocked enterprise actions* (first deadline **6 Dec 2026, 11:59 p.m. IST**; the submission reopened on **12 Dec 2026**).
 
 | Milestone | Status |
 | :--- | :--- |

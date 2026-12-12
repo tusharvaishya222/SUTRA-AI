@@ -47,7 +47,8 @@ This runbook aligns the live 3–5 minute hackathon presentation directly with S
 
 ### Beat 5 (3:15 – 4:00): Gemini Enterprise & Reviewer Benchmark Evidence
 - **Action:** Switch to the **Gemini Enterprise** workspace tab and run the same query inside the governed enterprise chat UI (proving real SSO + Vertex AI Agent Engine integration).
-- **Integration Transparency Note:** Highlight to judges that `openbao/openbao` repo sync, Google Cloud, and Gemini Enterprise are 100% live integrations, while Jira, Slack, Staging Portal, CRM, and Brief Mailer run as inspectable `mock-services` for repeatable, side-effect-safe demo execution.
+- **Status (12 Dec 2026):** the Gemini Enterprise app is not registered yet. Until it is, show the same question through `infra/scripts/agent-engine-smoke.py` on Vertex AI Agent Engine and do not claim the Gemini Enterprise UI.
+- **Integration Transparency Note:** Highlight to judges that `openbao/openbao` repo sync, Google Cloud and Vertex AI Agent Engine are live integrations (add Gemini Enterprise only once it is registered), while Jira, Slack, Staging Portal, CRM, and Brief Mailer run as inspectable `mock-services` for repeatable, side-effect-safe demo execution.
 - Flash the `FB-01` & `FB-02` benchmark summary (`p95 TTFA < 950 ms` in noisy Hinglish; `100-PR drift` F1 score & `< ₹5/PR`).
 
 ---

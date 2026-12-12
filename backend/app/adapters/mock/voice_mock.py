@@ -371,28 +371,17 @@ class MockLiveVoiceProvider:
         proposal_view: dict[str, Any] | None = None
         pcm_duration_ms = 360
 
-        if cap_res["status"] == "repo_matched":
-            repo_scan = cap_res["repo_scan"]
-            citations = list(repo_scan.get("citations") or [])
-            if user_ctx.can_view_code_provenance:
-                for m in [*repo_scan.get("code_matches", []), *repo_scan.get("doc_matches", [])]:
-                    fl = m.get("file_line")
-                    if fl and fl not in provenance_dev:
-                        provenance_dev.append(fl)
-            reply = await self.container.llm.generate_grounded_reply(
-                user_text=text,
-                language=lang,
-                facts={
-                    "outcome": "repo_matched",
-                    "product": entities["product"],
-                    "auth_mode": entities.get("auth_mode"),
-                    "repo_scan": repo_scan,
-                    "citations": citations,
-                    "provenance_dev": provenance_dev[:3] if user_ctx.can_view_code_provenance else [],
-                },
-            )
-            resolved_onsite = True
-        elif cap_res["status"] == "unverified":
+        if cap_res["status"] in ("repo_matched", "unverified"):
+            # Repo mentions without a graph entry are a lead, not proof: like "unverified",
+            # the caller hears that support could not be verified and is offered an RFE.
+            if cap_res["status"] == "repo_matched":
+                repo_scan = cap_res["repo_scan"]
+                citations = list(repo_scan.get("citations") or [])
+                if user_ctx.can_view_code_provenance:
+                    for m in [*repo_scan.get("code_matches", []), *repo_scan.get("doc_matches", [])]:
+                        fl = m.get("file_line")
+                        if fl and fl not in provenance_dev:
+                            provenance_dev.append(fl)
             owner_res = await toolkit.find_code_owner(entities["connector"])
             tool_calls += 1
             owner_handle = owner_res["primary_owner"]
@@ -425,11 +414,13 @@ class MockLiveVoiceProvider:
                 user_text=text,
                 language=lang,
                 facts={
-                    "outcome": "unverified",
+                    "outcome": cap_res["status"],
                     "owner": owner_handle,
                     "product": entities["product"],
                     "auth_mode": entities.get("auth_mode") or "",
                     "repo_scan": cap_res.get("repo_scan"),
+                    "citations": citations,
+                    "provenance_dev": provenance_dev[:3] if user_ctx.can_view_code_provenance else [],
                 },
             )
             resolved_onsite = False

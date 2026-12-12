@@ -2,7 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
+import copy
+import os
 import re
+from collections import OrderedDict
+from collections.abc import Iterator
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -41,7 +47,28 @@ _CODE_EXTS = frozenset(
     }
 )
 _DOC_EXTS = frozenset({".md", ".mdx", ".txt", ".rst"})
-_SKIP_FILENAMES = frozenset({"CHANGELOG.md", "CODEOWNERS"})
+# Folders that hold test doubles, CI config or marketing pages: a keyword hit there is not
+# evidence that the product supports something (e.g. OpenBao's mockv4.go, nightly CI matrices,
+# blog posts and the docs sidebar all mention MongoDB without any MongoDB support).
+_SKIP_DIR_PARTS = frozenset(
+    {
+        ".github",
+        ".circleci",
+        ".gitlab",
+        "testdata",
+        "test-fixtures",
+        "mocks",
+        "__mocks__",
+        "fakes",
+        "blog",
+        "news",
+        "community",
+        "ecosystem",
+    }
+)
+_SKIP_FILENAMES = frozenset(
+    {"CHANGELOG.md", "CODEOWNERS", "sidebars.ts", "sidebars.js", "sidebars.json"}
+)
 _MAX_FILE_BYTES = 256 * 1024
 
 _STOPWORDS = frozenset(
@@ -142,10 +169,46 @@ _PRODUCT_TERM_ALIASES: dict[str, tuple[str, ...]] = {
 
 
 def _is_test_file(path: Path) -> bool:
+    """Tests and test doubles (mock*/fake* files) are never evidence of product support."""
     name = path.name.lower()
-    return name.startswith("test_") or name.endswith(
+    stem = path.stem.lower()
+    if name.startswith("test_") or name.endswith(
         ("_test.go", ".test.ts", ".test.tsx", ".test.js", ".spec.ts", ".spec.js")
+    ):
+        return True
+    return (
+        stem.startswith(("mock", "fake"))
+        or stem.endswith(("_mock", "_mocks", "_fake"))
+        or "_mock_" in stem
     )
+
+
+def iter_repo_files(repo_dir: Path) -> Iterator[Path]:
+    """Yield regular files under repo_dir without following symlinks or leaving the repo.
+
+    A synced repo is untrusted: a committed symlink such as ``notes.md -> /proc/self/environ``
+    must never be read, so symlinked files and directories are skipped and every path is
+    checked to resolve inside the repo root.
+    """
+    root = repo_dir.resolve()
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+        dirnames[:] = sorted(
+            d
+            for d in dirnames
+            if d not in _SKIP_DIRS
+            and d not in _SKIP_DIR_PARTS
+            and not (Path(dirpath) / d).is_symlink()
+        )
+        for fname in sorted(filenames):
+            path = Path(dirpath) / fname
+            if path.is_symlink() or not path.is_file():
+                continue
+            try:
+                if not path.resolve().is_relative_to(root):
+                    continue
+            except OSError:
+                continue
+            yield path
 
 
 def _is_doc_file(rel_posix: str, ext: str) -> bool:
@@ -194,27 +257,95 @@ def _term_in_text(term: str, lowered_text: str) -> bool:
         if "-" in variant or "_" in variant or "." in variant:
             if variant in lowered_text:
                 return True
-        else:
-            if re.search(rf"(?<![a-z0-9]){re.escape(variant)}(?![a-z0-9])", lowered_text):
-                return True
+        elif variant in lowered_text and _word_pattern(variant).search(lowered_text):
+            return True
     return False
 
 
+@lru_cache(maxsize=512)
+def _word_pattern(variant: str) -> re.Pattern[str]:
+    return re.compile(rf"(?<![a-z0-9]){re.escape(variant)}(?![a-z0-9])")
+
+
+_BOILERPLATE_PREFIXES = ("import ", "package ", "from ", "//", "#", "/*", "*", "\"", "'")
+
+
 def _find_best_line(lines: list[str], terms: list[str]) -> tuple[int, str, list[str]]:
+    terms = list(dict.fromkeys(terms))
     best_line_num = 1
     best_excerpt = ""
     best_hits: list[str] = []
-    best_score = -1
+    best_score = -1.0
 
     for idx, raw_line in enumerate(lines, start=1):
         low_line = raw_line.lower()
         hits = [t for t in terms if _term_in_text(t, low_line)]
-        if len(hits) > best_score:
-            best_score = len(hits)
+        if not hits:
+            continue
+        score = float(len(hits))
+        if low_line.strip().startswith(_BOILERPLATE_PREFIXES):
+            score -= 0.5
+        if score > best_score:
+            best_score = score
             best_line_num = idx
             best_excerpt = raw_line.strip()[:160]
             best_hits = hits
     return best_line_num, best_excerpt, best_hits
+
+
+_SCAN_CACHE: OrderedDict[tuple[Any, ...], dict[str, Any]] = OrderedDict()
+_SCAN_CACHE_MAX = 128
+_MAX_FILES_SCANNED = 20_000
+
+
+def _repo_stamp(repo_dir: Path) -> int:
+    """A cheap change marker: git updates .git/index or FETCH_HEAD on every sync."""
+    stamp = 0
+    for marker in (repo_dir / ".git" / "index", repo_dir / ".git" / "FETCH_HEAD", repo_dir):
+        try:
+            stamp = max(stamp, marker.stat().st_mtime_ns)
+        except OSError:
+            continue
+    return stamp
+
+
+_CorpusEntry = tuple[str, bool, str, str]  # (rel_posix, is_doc, content, rel+content lowered)
+_CORPUS_CACHE: dict[str, tuple[int, list[_CorpusEntry]]] = {}
+
+
+def _load_corpus(root: Path) -> list[_CorpusEntry]:
+    """Read the scannable files once per repo state (OpenBao: ~3,700 files, ~15 MB)."""
+    stamp = _repo_stamp(root)
+    cached = _CORPUS_CACHE.get(str(root))
+    if cached is not None and cached[0] == stamp:
+        return cached[1]
+    corpus: list[_CorpusEntry] = []
+    for path in iter_repo_files(root):
+        if len(corpus) >= _MAX_FILES_SCANNED:
+            break
+        if path.name in _SKIP_FILENAMES or _is_test_file(path):
+            continue
+        ext = path.suffix.lower()
+        rel_posix = path.relative_to(root).as_posix()
+        is_doc = _is_doc_file(rel_posix, ext)
+        if not is_doc and ext not in _CODE_EXTS:
+            continue
+        try:
+            if path.stat().st_size > _MAX_FILE_BYTES:
+                continue
+            content = path.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            continue
+        corpus.append((rel_posix, is_doc, content, f"{rel_posix.lower()}\n{content.lower()}"))
+    _CORPUS_CACHE[str(root)] = (stamp, corpus)
+    return corpus
+
+
+def warm_repo_cache(repo_dir: Path) -> int:
+    """Pre-load the corpus (call off the event loop after a sync) so the first question is fast."""
+    if not repo_dir.is_dir():
+        return 0
+    return len(_load_corpus(repo_dir.resolve()))
 
 
 def scan_repository(
@@ -227,7 +358,54 @@ def scan_repository(
     auth_mode: str | None = None,
     max_matches: int = 8,
 ) -> dict[str, Any]:
-    """Scan synced repository code and docs for real evidence matching query/product/auth."""
+    """Scan synced repository code and docs for evidence matching query/product/auth.
+
+    Results are cached per repo state, so repeated questions in a call do not re-walk the tree.
+    """
+    key = (
+        str(repo_dir),
+        repo_slug,
+        query,
+        product,
+        capability,
+        auth_mode,
+        max_matches,
+        _repo_stamp(repo_dir),
+    )
+    cached = _SCAN_CACHE.get(key)
+    if cached is not None:
+        _SCAN_CACHE.move_to_end(key)
+        return copy.deepcopy(cached)
+    result = _scan_repository_uncached(
+        repo_dir,
+        repo_slug,
+        query,
+        product=product,
+        capability=capability,
+        auth_mode=auth_mode,
+        max_matches=max_matches,
+    )
+    _SCAN_CACHE[key] = copy.deepcopy(result)
+    while len(_SCAN_CACHE) > _SCAN_CACHE_MAX:
+        _SCAN_CACHE.popitem(last=False)
+    return result
+
+
+async def scan_repository_async(repo_dir: Path, repo_slug: str, **kwargs: Any) -> dict[str, Any]:
+    """Run the (blocking, file-walking) scan off the event loop so live sessions don't stall."""
+    return await asyncio.to_thread(scan_repository, repo_dir, repo_slug, **kwargs)
+
+
+def _scan_repository_uncached(
+    repo_dir: Path,
+    repo_slug: str,
+    query: str = "",
+    *,
+    product: str | None = None,
+    capability: str | None = None,
+    auth_mode: str | None = None,
+    max_matches: int = 8,
+) -> dict[str, Any]:
     if not repo_dir.is_dir():
         return {
             "repo_slug": repo_slug,
@@ -268,30 +446,18 @@ def scan_repository(
     code_candidates: list[tuple[int, dict[str, Any]]] = []
     doc_candidates: list[tuple[int, dict[str, Any]]] = []
 
-    for path in sorted(repo_dir.rglob("*")):
-        if not path.is_file():
-            continue
-        if any(part in _SKIP_DIRS for part in path.parts):
-            continue
-        if path.name in _SKIP_FILENAMES or _is_test_file(path):
-            continue
-        ext = path.suffix.lower()
-        rel_posix = path.relative_to(repo_dir).as_posix()
-        is_doc = _is_doc_file(rel_posix, ext)
-        if not is_doc and ext not in _CODE_EXTS:
-            continue
-        try:
-            if path.stat().st_size > _MAX_FILE_BYTES:
-                continue
-            content = path.read_text(encoding="utf-8", errors="ignore")
-        except OSError:
-            continue
-
+    for rel_posix, is_doc, content, combined_lower in _load_corpus(repo_dir.resolve()):
         files_scanned += 1
-        combined_lower = f"{rel_posix.lower()}\n{content.lower()}"
 
         if req_product_terms and not all(
             _term_in_text(term, combined_lower) for term in req_product_terms
+        ):
+            continue
+
+        # A specific auth mode must appear in the same file as the product; a product
+        # named in one file and the auth mode in another proves nothing.
+        if auth_terms and req_product_terms and not any(
+            _term_in_text(t, combined_lower) for t in auth_terms
         ):
             continue
 
@@ -319,7 +485,7 @@ def scan_repository(
             "line": line_num,
             "file_line": f"{rel_posix}:{line_num}",
             "excerpt": excerpt,
-            "matched_terms": line_hits or matched_terms,
+            "matched_terms": list(dict.fromkeys(line_hits or matched_terms)),
         }
         score = len(matched_terms) + extra_score
         if is_doc:
@@ -329,30 +495,6 @@ def scan_repository(
 
     code_candidates.sort(key=lambda item: item[0], reverse=True)
     doc_candidates.sort(key=lambda item: item[0], reverse=True)
-
-    # If a specific non-default auth_mode was given alongside a product, and neither
-    # auth_mode nor query matched beyond the bare product name, still require auth_mode
-    # match if any auth_terms were supplied and the product itself is unverified/unmatched
-    # for that auth_mode.
-    if auth_terms:
-        has_auth_hit = any(
-            any(t in auth_terms for t in item[1]["matched_terms"])
-            or any(_term_in_text(t, item[1]["excerpt"].lower()) for t in auth_terms)
-            for item in [*code_candidates, *doc_candidates]
-        )
-        if not has_auth_hit and req_product_terms:
-            # Check full content of matched files for auth_terms before discarding
-            confirmed_auth = False
-            for _, entry in [*code_candidates, *doc_candidates]:
-                fpath = repo_dir / entry["file"]
-                if fpath.is_file():
-                    txt = fpath.read_text(encoding="utf-8", errors="ignore").lower()
-                    if any(_term_in_text(t, txt) for t in auth_terms):
-                        confirmed_auth = True
-                        break
-            if not confirmed_auth:
-                code_candidates = []
-                doc_candidates = []
 
     code_matches = [entry for _, entry in code_candidates[:max_matches]]
     doc_matches = [entry for _, entry in doc_candidates[:max_matches]]
@@ -392,7 +534,9 @@ def project_repo_scan(scan: dict[str, Any], user_ctx: UserContext) -> dict[str, 
         "repo_slug": scan["repo_slug"],
         "repo_present": scan["repo_present"],
         "files_scanned": scan["files_scanned"],
-        "search_terms": scan["search_terms"],
+        "search_terms": [
+            scan_and_sanitize(str(t), user_ctx).sanitized_text for t in scan["search_terms"]
+        ],
         "evidence_found": scan["evidence_found"],
         "code_match_count": scan["code_match_count"],
         "doc_match_count": scan["doc_match_count"],

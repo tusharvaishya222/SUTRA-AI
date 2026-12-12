@@ -222,10 +222,9 @@ async def test_native_github_webhooks_repo_sync_and_naive_fallback(tmp_path: Pat
                         for e in events
                         if e.get("type") == "transcript.final" and e.get("speaker") == "agent"
                     ]
-                    assert any(
-                        "verify nahi kar sakta" in m.lower() or "could not be verified" in m.lower()
-                        for m in agent_msgs
-                    ), (query, agent_msgs)
+                    # Hinglish questions get a Hinglish "can't verify" answer, never a support claim.
+                    assert any("verify nahi kar sakta" in m for m in agent_msgs), (query, agent_msgs)
+                    assert not any("chalega." in m for m in agent_msgs), (query, agent_msgs)
                     assert any(e.get("type") == "action.proposal" for e in events)
 
             with tc.websocket_connect("/ws/voice/barge-check?role=support_engineer") as ws:

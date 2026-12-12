@@ -12,6 +12,7 @@ from typing import Any
 from app.agent.codeowners import CodeOwnersRouter
 from app.agent.knowledge_builder import KnowledgeBuilder
 from app.agent.openbao_scanner import OpenBaoScanner
+from app.agent.repo_scanner import iter_repo_files, warm_repo_cache
 from app.ports.stores import CapabilityStore
 
 _GITHUB_URL_RE = re.compile(
@@ -50,6 +51,31 @@ def assert_read_only_git(args: list[str]) -> None:
         raise UpstreamWriteRefusedError(
             f"git {sub or '(none)'} refused: Sutra only clones, fetches and pulls upstream repos"
         )
+
+# Credential-shaped strings are masked before any repo text is indexed.
+_SECRET_PATTERNS = (
+    re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----"),
+    re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"),
+    re.compile(r"\bAIza[0-9A-Za-z_\-]{20,}\b"),
+    re.compile(r"\b(?:sk|rk|pk)_(?:live|test)_[0-9A-Za-z]{8,}\b"),
+    re.compile(r"\bgh[pousr]_[0-9A-Za-z]{20,}\b"),
+    re.compile(r"\bxox[abprs]-[0-9A-Za-z-]{10,}\b"),
+    re.compile(
+        r"(?i)\b([a-z0-9_]*(?:secret|token|passw(?:or)?d|api[_-]?key)[a-z0-9_]*)"
+        r"(\s*[:=]\s*)(['\"])[^'\"\n]{6,}\3"
+    ),
+)
+
+
+def redact_secrets(text: str) -> str:
+    """Mask credential-shaped values so a synced repo cannot leak them through search."""
+    for pattern in _SECRET_PATTERNS:
+        if pattern.groups >= 3:
+            text = pattern.sub(lambda m: f"{m.group(1)}{m.group(2)}{m.group(3)}[REDACTED]{m.group(3)}", text)
+        else:
+            text = pattern.sub("[REDACTED]", text)
+    return text
+
 
 _CONNECTOR_MAP = {
     "postgresql": ("pg-connector", "website/content/docs/secrets/databases/postgresql.mdx"),
@@ -170,25 +196,30 @@ class GitHubRepoSyncService:
         self, repo_slug: str, branch: str, target_dir: Path
     ) -> tuple[list[dict[str, Any]], int]:
         now = datetime.now(UTC).isoformat()
-        candidates = sorted(
+        # iter_repo_files never follows symlinks or leaves the clone, so a committed link to
+        # /proc/self/environ or ../../.env cannot pull server files into the index.
+        candidates = [
             p
-            for p in target_dir.rglob("*")
-            if p.is_file()
-            and ".git" not in p.parts
-            and p.suffix in {".py", ".ts", ".tsx", ".go", ".md", ".mdx"}
-        )
+            for p in iter_repo_files(target_dir)
+            if p.suffix in {".py", ".ts", ".tsx", ".go", ".md", ".mdx"}
+        ]
+        root = target_dir.resolve()
         records: list[dict[str, Any]] = []
         for idx, file_path in enumerate(candidates[:60], start=1):
-            rel = str(file_path.relative_to(target_dir)).replace("\\", "/")
+            rel = str(file_path.relative_to(root)).replace("\\", "/")
             slug = re.sub(r"[^a-z0-9]+", "-", file_path.stem.lower()).strip("-") or f"mod-{idx}"
             excerpt = ""
             with contextlib.suppress(OSError):
-                excerpt = file_path.read_text(encoding="utf-8", errors="ignore")[:1500]
+                excerpt = redact_secrets(
+                    file_path.read_text(encoding="utf-8", errors="ignore")[:1500]
+                )
             await self.knowledge_builder.vectors.upsert_document(
                 f"repo:{repo_slug}:{rel}",
                 f"{repo_slug} {branch} {rel}\n{excerpt}",
                 {
                     "type": "repo_source",
+                    # Raw source: search_knowledge returns it to developer roles only.
+                    "dev_only": True,
                     "repo": repo_slug,
                     "branch": branch,
                     "file": rel,
@@ -254,6 +285,8 @@ class GitHubRepoSyncService:
                     rc, err = await self._run_git(
                         [
                             "clone",
+                            "--config",
+                            "core.symlinks=false",
                             "--depth",
                             "1",
                             "--branch",
@@ -265,7 +298,15 @@ class GitHubRepoSyncService:
                     )
                     if rc != 0:
                         rc2, err2 = await self._run_git(
-                            ["clone", "--depth", "1", canonical_url, str(target_dir)],
+                            [
+                                "clone",
+                                "--config",
+                                "core.symlinks=false",
+                                "--depth",
+                                "1",
+                                canonical_url,
+                                str(target_dir),
+                            ],
                             timeout_sec=30.0,
                         )
                         if rc2 != 0:
@@ -297,6 +338,9 @@ class GitHubRepoSyncService:
             self.codeowners.reload(codeowners_path)
 
         await self.knowledge_builder.index_approved_knowledge()
+        # Read the repo into the scan cache now, off the event loop, so the first voice
+        # question after a sync does not pay for the disk walk.
+        await asyncio.to_thread(warm_repo_cache, target_dir)
 
         self.repo_slug = repo_slug
         self.repo_url = canonical_url

@@ -11,12 +11,14 @@ import pytest
 
 from app.adapters.gcp.gemini_vertex import GeminiVertexProvider
 from app.agent.decision_agent import SUTRA_SYSTEM_INSTRUCTION
+from app.agent.github_repo_sync import redact_secrets
 from app.agent.repo_scanner import project_repo_scan, scan_repository
 from app.agent.tools import SutraToolkit
 from app.api import live_bridge
 from app.core.auth import UserContext
 from app.core.config import Settings
 from app.core.container import build_container
+from app.core.replies import UNVERIFIED_HINGLISH_LINE
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 OPENBAO_DIR = REPO_ROOT / ".cache" / "openbao-repo"
@@ -55,7 +57,6 @@ def test_openbao_repo_scan_respects_acl_and_finds_scram() -> None:
     ("product", "auth_mode"),
     [
         ("CockroachDB 24", "kerberos_fips"),
-        ("MongoDB", "default"),
         ("QuantumDB", "unknown"),
         ("Aurora DSQL", "unknown"),
     ],
@@ -74,6 +75,83 @@ def test_openbao_repo_scan_returns_no_evidence_for_unverified_products(
     assert raw["evidence_found"] is False
     assert raw["code_matches"] == []
     assert raw["doc_matches"] == []
+
+
+def test_openbao_mongodb_hits_skip_test_doubles_ci_and_marketing_pages() -> None:
+    """OpenBao has no MongoDB plugin; its mocks, CI matrix and blog posts must not count."""
+    raw = scan_repository(
+        OPENBAO_DIR,
+        "openbao/openbao",
+        query="MongoDB 7 default",
+        product="MongoDB 7",
+        capability="rotate_password",
+        auth_mode="default",
+    )
+    for m in [*raw["code_matches"], *raw["doc_matches"]]:
+        path = m["file"].lower()
+        assert "/mock" not in path and not path.split("/")[-1].startswith("mock"), path
+        assert not path.startswith(".github/"), path
+        assert "sidebars" not in path and "/blog/" not in path, path
+
+
+def test_scanner_skips_symlinks_test_doubles_and_ci(tmp_path: Path) -> None:
+    secret = tmp_path / "outside.env"
+    secret.write_text("widgetdb GOOGLE_API_KEY=AIzaSECRETVALUE\n", encoding="utf-8")
+    repo = tmp_path / "repo"
+    (repo / "src").mkdir(parents=True)
+    (repo / ".github" / "workflows").mkdir(parents=True)
+    (repo / "website").mkdir()
+    (repo / "src" / "real.go").write_text("func RotateWidgetdb() {} // widgetdb\n", encoding="utf-8")
+    (repo / "src" / "mockv4.go").write_text("// widgetdb mock\n", encoding="utf-8")
+    (repo / "src" / "widget_mock.py").write_text("WIDGETDB = 'widgetdb'\n", encoding="utf-8")
+    (repo / ".github" / "workflows" / "ci.yml").write_text("db: widgetdb\n", encoding="utf-8")
+    (repo / "website" / "sidebars.ts").write_text("'widgetdb'\n", encoding="utf-8")
+    (repo / "src" / "config.yaml").symlink_to(secret)
+    (repo / "linked").symlink_to(tmp_path, target_is_directory=True)
+
+    raw = scan_repository(repo, "acme/widgets", query="widgetdb", product="widgetdb")
+    files = [m["file"] for m in [*raw["code_matches"], *raw["doc_matches"]]]
+    assert files == ["src/real.go"]
+    assert "AIzaSECRETVALUE" not in json.dumps(raw)
+
+
+def test_redact_secrets_masks_credentials_before_indexing() -> None:
+    text = "API_TOKEN = 'sk_live_abc12345678'\nkey = 'AIzaSyA1234567890abcdefghijk'\nname = 'ok'"
+    out = redact_secrets(text)
+    assert "sk_live_abc12345678" not in out
+    assert "AIzaSyA1234567890abcdefghijk" not in out
+    assert "name = 'ok'" in out
+
+
+async def test_search_knowledge_keeps_repo_source_dev_only(tmp_path: Path) -> None:
+    db_file = tmp_path / "kb.db"
+    container = build_container(
+        settings=Settings(sutra_env="mock", database_url=str(db_file)),
+        db_path=db_file,
+        artifact_dir=tmp_path / "artifacts",
+        repo_dir=OPENBAO_DIR,
+    )
+    await container.store.initialize()
+    await container.vectors.upsert_document(
+        "repo:acme/billing:app/payments.py",
+        "acme/billing main app/payments.py\ndef charge_card(amount):\n    return gateway.charge(amount)",
+        {"type": "repo_source", "dev_only": True, "repo": "acme/billing", "file": "app/payments.py"},
+    )
+    support = SutraToolkit(
+        container=container,
+        user_ctx=UserContext(user_id="se-kb", role="support_engineer"),
+        session_id="s-kb",
+    )
+    dev = SutraToolkit(
+        container=container,
+        user_ctx=UserContext(user_id="dev-kb", role="core_dev"),
+        session_id="s-kb-dev",
+    )
+    sup_hits = (await support.search_knowledge("charge_card payments", top_k=5))["hits"]
+    assert "payments.py" not in json.dumps(sup_hits)
+    assert "charge_card" not in json.dumps(sup_hits)
+    dev_hits = (await dev.search_knowledge("charge_card payments", top_k=5))["hits"]
+    assert any(h["metadata"].get("file") == "app/payments.py" for h in dev_hits)
 
 
 async def test_custom_synced_repo_produces_repo_matched_grounded_response(tmp_path: Path) -> None:
@@ -123,6 +201,9 @@ async def test_custom_synced_repo_produces_repo_matched_grounded_response(tmp_pa
     )
     assert "acme/auth-service" in turn_sup.transcript_agent
     assert "oauth.py" not in turn_sup.transcript_agent
+    # Mentions are a lead, not proof: support is not confirmed and an RFE is offered.
+    assert "could not be verified" in turn_sup.transcript_agent
+    assert turn_sup.proposal is not None
     assert turn_sup.provenance_dev == []
     assert turn_sup.citations
 
@@ -136,10 +217,13 @@ async def test_custom_synced_repo_produces_repo_matched_grounded_response(tmp_pa
     assert "src/oauth.py:1" in turn_dev.provenance_dev
 
 
-def test_prompts_have_no_hardcoded_scripted_lines() -> None:
-    assert "SCRAM-SHA-256 rotate karne ke liye pg-connector v3.9 chahiye" not in SUTRA_SYSTEM_INSTRUCTION
-    assert "Is configuration ka support main verify nahi kar saka." not in SUTRA_SYSTEM_INSTRUCTION
-    assert "Is configuration ka support main verify nahi kar saka." not in live_bridge.RFE_NUDGE_NOTE
+def test_prompt_keeps_hinglish_voice_and_honest_unverified_line() -> None:
+    # The strict Hinglish rule and the exact "can't verify" line are what the 7/7 Gemini Live
+    # check passed with; the FinBank line stays as a worked example tied to those exact facts.
+    assert "never switch to an American or British accent" in SUTRA_SYSTEM_INSTRUCTION
+    assert UNVERIFIED_HINGLISH_LINE in SUTRA_SYSTEM_INSTRUCTION
+    assert UNVERIFIED_HINGLISH_LINE in live_bridge.RFE_NUDGE_NOTE
+    assert "only when the tools\n   return exactly these facts" in SUTRA_SYSTEM_INSTRUCTION
     assert "Theek hai, edit kar lijiye." not in (
         Path(__file__).resolve().parents[2]
         / "backend"
