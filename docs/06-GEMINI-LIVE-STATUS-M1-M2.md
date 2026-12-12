@@ -158,7 +158,7 @@ Rehearsal lines: "FinBank pe Postgres sixteen, scram-sha-256 password rotation c
 - [ ] Final handoff: commands, files, tests, native-audio evidence, URL/access, remaining verification.
 
 ### Recording (1–2 minutes)
-- [ ] Use the rehearsal flow above on the hosted link with headphones.
+- [ ] Follow the scene-by-scene script in [08-DEMO-VIDEO-SCRIPT.md](08-DEMO-VIDEO-SCRIPT.md), recorded locally with `scripts/start-rehearsal.ps1` and headphones (it builds on the rehearsal flow above).
 - [ ] Show the on-screen numbers: time to first audio, barge-in ms, "Agent audio played", and the STG-1001-style receipt.
 
 ### Submission

@@ -89,6 +89,7 @@ To maximize velocity and protect the **\$100 Google Cloud credit pool**, develop
 | [04-GCP-AND-GEMINI-ENTERPRISE-INTEGRATION.md](docs/04-GCP-AND-GEMINI-ENTERPRISE-INTEGRATION.md) | Colleague IAM & budget setup for the \$100 GCP credits, cost-guard playbook, `gcloud` provisioning, Vertex AI Agent Engine deployment, and Gemini Enterprise registration. |
 | [06-GEMINI-LIVE-STATUS-M1-M2.md](docs/06-GEMINI-LIVE-STATUS-M1-M2.md) | Current scope, measured Gemini Live results, rehearsal steps, M3 hosting and M4 billing evidence, and remaining handoff, recording and submission tasks. |
 | [07-TESTING-GUIDE.md](docs/07-TESTING-GUIDE.md) | **How to test:** offline suites, hosted-mode smoke, the 8-case multi-tenant Gemini Live check (7/7 on the first seven; C8 not run live yet), the mic rehearsal, and the hosted-link checklist (M3). |
+| [08-DEMO-VIDEO-SCRIPT.md](docs/08-DEMO-VIDEO-SCRIPT.md) | **Demo video:** scene-by-scene 1–2 minute script that matches the current build, with only measured numbers. |
 | [05-DEMO-RUNBOOK-AND-SCORING-CHECKLIST.md](docs/05-DEMO-RUNBOOK-AND-SCORING-CHECKLIST.md) | Beat-by-beat 3–5 minute live hackathon demo script, 3-tier fallback modes (live mic / WAV injector / offline mock), and final judging verification checklist. |
 
 ---

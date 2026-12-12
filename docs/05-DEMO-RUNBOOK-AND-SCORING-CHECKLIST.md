@@ -8,7 +8,7 @@ This runbook aligns the live 3–5 minute hackathon presentation directly with S
 > **Numbers in this runbook:** say only measured numbers. Targets are marked as targets. Measured so far: median **1.7 s** to first audio (M2 rehearsal), barge-in flush **~80 ms**, 7/7 Live cases (6 Dec), and the offline drift numbers in Beat 5.
 
 > [!NOTE]
-> **Verified flow (M2, 5 Dec 2026):** the real-mic rehearsal that passed on Gemini Live, its launch script (`scripts/start-rehearsal.ps1`) and measured numbers are in [06-GEMINI-LIVE-STATUS-M1-M2.md](06-GEMINI-LIVE-STATUS-M1-M2.md). Use it for the 1–2 minute recording; the GCP warm-up steps below apply only once M3 hosting is approved.
+> **Demo video (1–2 minutes):** follow the scene-by-scene script in [08-DEMO-VIDEO-SCRIPT.md](08-DEMO-VIDEO-SCRIPT.md). It matches the current build and records locally with real Gemini Live (`scripts/start-rehearsal.ps1`). The real-mic rehearsal it builds on (M2, 5 Dec 2026) and its measured numbers are in [06-GEMINI-LIVE-STATUS-M1-M2.md](06-GEMINI-LIVE-STATUS-M1-M2.md). The GCP warm-up steps below apply only once M3 hosting is approved.
 
 ---
 
@@ -17,18 +17,19 @@ This runbook aligns the live 3–5 minute hackathon presentation directly with S
 1. Start Cloud SQL (`.\infra\scripts\db-start-stop.ps1 -Action start`) if running in `SUTRA_ENV=gcp`.
 2. Temporarily set Cloud Run `--min-instances=1` on `sutra-backend` so there is **0 ms cold start** during the demo (reset back to `0` immediately after judging to preserve credits).
 3. Verify `/voice` (`FinBank (PAM 5.4)`, `support_engineer` role) and `/console` (`Capabilities`, `Drift`, `Review queue`, `Metrics`) are open in side-by-side browser tabs.
-4. Confirm `NoiseSimulatorToggle` is ready and `mock-services` state is freshly seeded (`FinBank` on `pg-connector v3.8`, Oracle 19c drift alert ready or triggered live).
+4. Confirm `mock-services` state is freshly seeded (`FinBank` on `pg-connector v3.8`, Oracle 19c drift alert ready or triggered live). Use wired headphones in a quiet spot; the simulated noise profile in the diagnostics drawer only affects the offline mock engine, not Gemini Live.
 
 ---
 
 ## 2. Beat-by-Beat 4-Minute Live Demo Script
 
-### Beat 1 (0:00 – 0:50): Noisy Server-Room Hinglish + Mid-Sentence Barge-In
-- **Action:** Toggle on the **70 dB Server-Room Noise** overlay in `/voice` and speak (or trigger Mode B WAV injector):
+### Beat 1 (0:00 – 0:50): Hinglish Voice Question + Mid-Sentence Barge-In
+- **Action:** With wired headphones, speak in `/voice` (or type the line as Mode B and say it was typed):
   1. *"PG 16 rotation chalega?"*
   2. As Sutra starts answering MD5/TLS, interrupt mid-sentence: **"Ruko—auth scram-sha-256 hai!"**
+- **Noise:** don't claim noisy-room performance. No noisy-room recordings exist yet, and the simulated noise profile only affects the offline mock engine.
 - **Point Out to Judges:**
-  - Instant audio stop (`< 150 ms` barge-in cancellation).
+  - Instant audio stop (measured barge-in flush **~80 ms**).
   - The **Answered in** badge shows this turn's measured time to first audio, with tool time in brackets (the M2 rehearsal median was **1.7 s**, so do not call it sub-second). Each Live turn also logs a breakdown: silence window, first transcript, each tool call, first audio.
   - Hinglish synthesis fusing 3 sources: *"Pack v3.9 se supported hai, par FinBank v3.8 pe hai—abhi rotation fail hoga."*
 
@@ -45,10 +46,10 @@ This runbook aligns the live 3–5 minute hackathon presentation directly with S
   - Server-side `pending_actions` token + `payload_hash` check (direct LLM calls without `"Haan"` are rejected `403 CONFIRMATION_REQUIRED`).
   - Open the generated shareable brief link (`/briefs/{id}`) showing the client-ready verified compatibility matrix with zero raw code.
 
-### Beat 4 (2:20 – 3:15): Governance Console — Drift Guard, 2-Way Learn & Live HUD
-- **Action:** Trigger a PR webhook (either from a live team fork of `openbao/openbao` or a simulated GitHub webhook carrying a real OpenBao Go plugin vs `website/content/docs/secrets/databases/*.mdx` mismatch).
-- Show the **Drift Alert** appearing immediately in `/console` (`Fix doc` · `Ignore`).
-- Open **Review queue** and approve a pending spoken field note as `security_lead` (showing the 2-way learn loop).
+### Beat 4 (2:20 – 3:15): Governance Console — Drift Guard, Review Queue & Live HUD
+- **Action:** In `/console`, replay a real merged `openbao/openbao` PR from **Real PR replay** (or send the simulated GitHub webhook carrying an OpenBao Go plugin vs `website/content/docs/secrets/databases/*.mdx` mismatch).
+- Show the **Drift Alert** appearing in `/console` (`Fix doc` · `Ignore`).
+- **Review queue:** as `core_dev`, sync any small public repo in **GitHub repo sync**; one **Repo code sync** item appears in the queue. Switch to `security_lead` and approve it: code from someone else's repo counts as evidence only after a security lead approves it, and a rejected sync stays out. (Local run only: the hosted demo only syncs `openbao/openbao`. On the hosted link, approve a pending spoken field note instead.)
 - Highlight the **Metrics HUD**: live query count, `% resolved on-site`, `p50/p95 first audio`, and the **estimated** cost per question. Languages supported today: Hinglish, Hindi and English. The `₹420` L3 escalation and `~28× ROI` figures are estimates, not measurements; say so if you use them.
 
 ### Beat 5 (3:15 – 4:00): Vertex AI Agent Engine & Reviewer Benchmark Evidence
