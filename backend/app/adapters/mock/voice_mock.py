@@ -382,6 +382,8 @@ class MockLiveVoiceProvider:
                         fl = m.get("file_line")
                         if fl and fl not in provenance_dev:
                             provenance_dev.append(fl)
+            known_caveats = list(cap_res.get("known_caveats") or [])
+            citations = [f"Jira {k['ticket_id']} (mock)" for k in known_caveats] + citations
             owner_res = await toolkit.find_code_owner(entities["connector"])
             tool_calls += 1
             owner_handle = owner_res["primary_owner"]
@@ -419,6 +421,7 @@ class MockLiveVoiceProvider:
                     "product": entities["product"],
                     "auth_mode": entities.get("auth_mode") or "",
                     "repo_scan": cap_res.get("repo_scan"),
+                    "known_caveats": known_caveats,
                     "citations": citations,
                     "provenance_dev": provenance_dev[:3] if user_ctx.can_view_code_provenance else [],
                 },
