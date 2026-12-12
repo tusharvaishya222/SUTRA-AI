@@ -67,7 +67,7 @@ class KnowledgeBuilder:
 
         for cav in await self.store.list_jira_caveats():
             text = (
-                f"Jira {cav['ticket_id']} {cav['product']} {cav['connector']} "
+                f"Jira {cav['ticket_id']} (mock) {cav['product']} {cav['connector']} "
                 f"fixed_in={cav.get('fixed_in_version')} {cav['summary_public']}"
             )
             await self.vectors.upsert_document(

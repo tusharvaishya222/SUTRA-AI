@@ -394,9 +394,12 @@ class GitHubRepoSyncService:
                 continue
             raw = item.get("payload_json")
             payload = json.loads(raw) if isinstance(raw, str) else dict(raw or {})
-            if payload.get("repo_slug") == repo_slug and payload.get("branch") == branch:
-                if set(capability_ids) <= set(payload.get("capability_ids") or []):
-                    return str(item["id"])
+            if (
+                payload.get("repo_slug") == repo_slug
+                and payload.get("branch") == branch
+                and set(capability_ids) <= set(payload.get("capability_ids") or [])
+            ):
+                return str(item["id"])
         return await self.store.enqueue_review_item(
             {
                 "item_type": "repo_sync",

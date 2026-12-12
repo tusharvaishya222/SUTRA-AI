@@ -33,7 +33,7 @@ This runbook aligns the live 3–5 minute hackathon presentation directly with S
   - Hinglish synthesis fusing 3 sources: *"Pack v3.9 se supported hai, par FinBank v3.8 pe hai—abhi rotation fail hoga."*
 
 ### Beat 2 (0:50 – 1:35): Strict Role-Safe ACLs (Zero Raw Code Leak)
-- **Action:** Point to the Proof pill under the reply: `pg-connector v3.9 · Jira PAM-4821`.
+- **Action:** Point to the Proof pill under the reply: `pg-connector v3.9 · Jira PAM-4821 (mock)`.
 - **Contrast Demo:** Switch to `/console` as `support_engineer` (manifest proof only; `Drift` tab locked) vs toggling the Role Switcher to `core_dev`, revealing real `openbao/openbao` provenance (`internal/builtin/database/postgresql/scram/scram.go:<line>` and `internal/builtin/database/postgresql/postgresql.go:<line>`).
 - **Honest answer:** ask about a product with no evidence (e.g. *"CockroachDB 23 pe password rotation chalega?"*). Sutra says it could not verify support and offers an RFE to the code owner. If a stand-in ticket matches the exact ask (e.g. PostgreSQL 16 reconcile with TLS verify-full, ticket `PAM-4890`), it names that ticket as **mock data** and still says support is unverified.
 - **Callout:** Explicitly note the two-layer enforcement (pre-LLM projection + post-LLM DLP scanner) from `FB-03`.
@@ -78,7 +78,7 @@ This runbook aligns the live 3–5 minute hackathon presentation directly with S
 - [ ] **Code-to-Capability Extractor:** Extracts `feature × version × config` from real `openbao/openbao` (`plugins/database/*`, `builtin/logical/ssh/*`, `CODEOWNERS`) + synthesized Jira/Slack feeds.
 - [ ] **CI Doc–Code Drift Guard:** PR webhook detects OpenBao Go plugin vs `website/content/docs/secrets/**/*.mdx` mismatch.
 - [ ] **Vernacular Real-Time Voice:** Hinglish/Hindi/English streaming + mid-sentence barge-in (`"Ruko—auth scram-sha-256 hai!"`).
-- [ ] **Multi-Source, Role-Safe Grounding:** Support sees `pg-connector v3.9 · Jira PAM-4821`; Devs see `internal/builtin/database/postgresql/scram/scram.go:<line>`.
+- [ ] **Multi-Source, Role-Safe Grounding:** Support sees `pg-connector v3.9 · Jira PAM-4821 (mock)`; Devs see `internal/builtin/database/postgresql/scram/scram.go:<line>`.
 - [ ] **On-the-Spot Actions & Read-Back:** Stages pack + emails verified brief + routes `CODEOWNERS` RFE via `mock-services` only after `"Haan"`.
 - [ ] **2-Way Learn Loop:** Spoken field note → Lead review queue → KB update.
 - [ ] **Live HUD & Unit Economics:** Tracks TTFA, resolution rate and estimated `₹/query`.

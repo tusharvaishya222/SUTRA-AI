@@ -56,6 +56,11 @@ def _squash(value: str) -> str:
 # evidence says so, so a caller never mistakes it for a real ticket.
 STAND_IN_TICKET_SOURCE = "stand-in Jira ticket (mock data)"
 
+
+def stand_in_ticket_citation(ticket_id: str) -> str:
+    """Cite a Jira ticket from the fixtures. Every ticket there is a stand-in, so say so."""
+    return f"Jira {ticket_id} (mock)"
+
 _GENERIC_AUTH_MODES = frozenset({"", "default", "unknown"})
 
 
@@ -233,7 +238,7 @@ class SutraToolkit:
                 if known
                 else ""
             )
-            caveat_citations = [f"Jira {k['ticket_id']} (mock)" for k in known]
+            caveat_citations = [stand_in_ticket_citation(k["ticket_id"]) for k in known]
             if raw_scan["evidence_found"]:
                 # Keyword mentions are a lead, not a verdict: support stays unconfirmed and the
                 # caller is still offered an RFE to the code owner.
@@ -291,7 +296,7 @@ class SutraToolkit:
             c["connector_version"] for c in projected_caps if c["status"] == "supported"
         ]
         citations = [c["release_citation"] for c in projected_caps if c["status"] == "supported"]
-        citations += [f"Jira {cav['ticket_id']}" for cav in projected_cavs]
+        citations += [stand_in_ticket_citation(cav["ticket_id"]) for cav in projected_cavs]
         provenance = [
             c["code_provenance"]["file_line"]
             for c in projected_caps

@@ -105,3 +105,27 @@ async def test_partner_role_gets_no_stand_in_caveat(tmp_path) -> None:
     )
     assert res["known_caveats"] == []
     assert "mock data" not in res["message"]
+
+
+def test_stand_in_ticket_citation_is_labelled_mock() -> None:
+    from app.agent.tools import stand_in_ticket_citation
+
+    assert stand_in_ticket_citation("PAM-4821") == "Jira PAM-4821 (mock)"
+
+
+@pytest.mark.integration
+async def test_verified_answer_labels_its_ticket_citation_mock(tmp_path) -> None:
+    kit = await _toolkit(tmp_path, "support_engineer")
+    events: list[dict] = []
+
+    async def sink(event: dict) -> None:
+        events.append(event)
+
+    kit._event_sink = sink
+    res = await kit.capability_lookup(
+        "PostgreSQL 16", "rotate_password", "scram-sha-256", connector="pg-connector"
+    )
+    assert res["status"] == "verified"
+    proof = [e for e in events if e["type"] == "proof.citation"][-1]
+    jira = [c for c in proof["citations"] if c.startswith("Jira ")]
+    assert jira and all(c.endswith("(mock)") for c in jira)
