@@ -1,0 +1,71 @@
+{
+  "run_date": "2026-12-12",
+  "note": "Offline, deterministic local rules (TEXT_LLM_PROVIDER=local); no Gemini call. Produced by tests/benchmarks/test_fb02_real_prs_baseline.py.",
+  "fpr": 0.0968,
+  "mode": "mock_rules_on_labelled_real_openbao_prs",
+  "prs": 42,
+  "tp": 3,
+  "fp": 3,
+  "tn": 28,
+  "fn": 8,
+  "precision": 0.5,
+  "recall": 0.2727,
+  "f1": 0.3529,
+  "misses": [
+    {
+      "pr": 794,
+      "subject": "CEL for Certificate Issuance Policy (#794)",
+      "expected": true
+    },
+    {
+      "pr": 811,
+      "subject": "Add support for ECDH key agreement in Transit Secret Engine (#811)",
+      "expected": true
+    },
+    {
+      "pr": 0,
+      "subject": "Deny wildcards in SSH templates by default (openbao-security#151)",
+      "expected": true
+    },
+    {
+      "pr": 1347,
+      "subject": "Namespaces locking/unlocking implementation (#1347)",
+      "expected": true
+    },
+    {
+      "pr": 1891,
+      "subject": "Kubernetes authentication CLI support (#1891)",
+      "expected": true
+    },
+    {
+      "pr": 1840,
+      "subject": "Add Token LookUp Response  (#1840)",
+      "expected": true
+    },
+    {
+      "pr": 1372,
+      "subject": "Add CAS support to kv metadata updates (#1372)",
+      "expected": true
+    },
+    {
+      "pr": 638,
+      "subject": "PKI - Allow revocation of expired certificates (#638)",
+      "expected": true
+    },
+    {
+      "pr": 3041,
+      "subject": "Add authenticated root token generation endpoints (#3041)",
+      "expected": false
+    },
+    {
+      "pr": 4120,
+      "subject": "Fix some unhandled errchecks (#4120)",
+      "expected": false
+    },
+    {
+      "pr": 1771,
+      "subject": "Remove all unused code (#1771)",
+      "expected": false
+    }
+  ]
+}

@@ -11,7 +11,7 @@
 | **M3** | Minimal Cloud Run hosting, reviewer HTTPS/WSS link | **Deployed** 6 Dec 2026 as Cloud Run service `sutra-live` (the URL is shared only in the hackathon submission, never in this repo); no access code; checks without a Live session pass; agent audio confirmed audible on the hosted link (revision `sutra-live-00005-t5l`) |
 | **M4** | Budget/billing verification | **Done** (6 Dec 2026: budget alerts at 25/50/75%; spend covered by promotional credits) |
 | **Agent Engine** | Sutra Decision Agent (ADK) deployed to Vertex AI Agent Engine | **Deployed** (6 Dec 2026: role check passes across 3 identities via `agent-engine-smoke.py`) |
-| **Gemini Enterprise** | Enterprise app registration & SSO chat UI | **Not done** (no Gemini Enterprise app on the project) |
+| **Gemini Enterprise** | Enterprise app registration & SSO chat UI | **Status quo (12 Dec 2026): not registered** (no Gemini Enterprise app on the project) |
 | Recording | 1–2 minute demo video | **Pending** |
 | Submission | Hackathon form, link, video, description | **Pending** |
 

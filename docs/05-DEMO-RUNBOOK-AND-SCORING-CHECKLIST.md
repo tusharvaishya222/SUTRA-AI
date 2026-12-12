@@ -2,6 +2,11 @@
 
 This runbook aligns the live 3–5 minute hackathon presentation directly with Slide 11 (*"WHAT OUR DEMO SHOWS"*) and the four reviewer feedback priorities (`Feedback.jpeg`).
 
+> [!IMPORTANT]
+> **Gemini Enterprise, status quo (12 Dec 2026): not registered.** There is no Gemini Enterprise app on the project, so there is no Gemini Enterprise chat UI or SSO to show. What is live is the same ADK agent on **Vertex AI Agent Engine**. Do not show, say or imply a Gemini Enterprise integration in the demo or the submission until an app is actually registered.
+>
+> **Numbers in this runbook:** say only measured numbers. Targets are marked as targets. Measured so far: median **1.7 s** to first audio (M2 rehearsal), barge-in flush **~80 ms**, 7/7 Live cases (6 Dec), and the offline drift numbers in Beat 5.
+
 > [!NOTE]
 > **Verified flow (M2, 5 Dec 2026):** the real-mic rehearsal that passed on Gemini Live, its launch script (`scripts/start-rehearsal.ps1`) and measured numbers are in [06-GEMINI-LIVE-STATUS-M1-M2.md](06-GEMINI-LIVE-STATUS-M1-M2.md). Use it for the 1–2 minute recording; the GCP warm-up steps below apply only once M3 hosting is approved.
 
@@ -24,12 +29,13 @@ This runbook aligns the live 3–5 minute hackathon presentation directly with S
   2. As Sutra starts answering MD5/TLS, interrupt mid-sentence: **"Ruko—auth scram-sha-256 hai!"**
 - **Point Out to Judges:**
   - Instant audio stop (`< 150 ms` barge-in cancellation).
-  - Sub-second TTFA pill (`~0.7 s audio`, backed by `FB-01` benchmark report).
+  - The **Answered in** badge shows this turn's measured time to first audio, with tool time in brackets (the M2 rehearsal median was **1.7 s**, so do not call it sub-second). Each Live turn also logs a breakdown: silence window, first transcript, each tool call, first audio.
   - Hinglish synthesis fusing 3 sources: *"Pack v3.9 se supported hai, par FinBank v3.8 pe hai—abhi rotation fail hoga."*
 
 ### Beat 2 (0:50 – 1:35): Strict Role-Safe ACLs (Zero Raw Code Leak)
 - **Action:** Point to the Proof pill under the reply: `pg-connector v3.9 · Jira PAM-4821`.
-- **Contrast Demo:** Switch to `/console` as `support_engineer` (manifest proof only; `Drift` tab locked) vs toggling the Role Switcher to `core_dev`, revealing real `openbao/openbao` provenance (`plugins/database/postgresql/scram/scram.go:<line>` and `plugins/database/postgresql/postgresql.go:<line>`).
+- **Contrast Demo:** Switch to `/console` as `support_engineer` (manifest proof only; `Drift` tab locked) vs toggling the Role Switcher to `core_dev`, revealing real `openbao/openbao` provenance (`internal/builtin/database/postgresql/scram/scram.go:<line>` and `internal/builtin/database/postgresql/postgresql.go:<line>`).
+- **Honest answer:** ask about a product with no evidence (e.g. *"CockroachDB 23 pe password rotation chalega?"*). Sutra says it could not verify support and offers an RFE to the code owner. If a stand-in ticket matches the exact ask (e.g. PostgreSQL 16 reconcile with TLS verify-full, ticket `PAM-4890`), it names that ticket as **mock data** and still says support is unverified.
 - **Callout:** Explicitly note the two-layer enforcement (pre-LLM projection + post-LLM DLP scanner) from `FB-03`.
 
 ### Beat 3 (1:35 – 2:20): Spoken Read-Back Confirmation Gate & Shareable Brief
@@ -43,13 +49,16 @@ This runbook aligns the live 3–5 minute hackathon presentation directly with S
 - **Action:** Trigger a PR webhook (either from a live team fork of `openbao/openbao` or a simulated GitHub webhook carrying a real OpenBao Go plugin vs `website/content/docs/secrets/databases/*.mdx` mismatch).
 - Show the **Drift Alert** appearing immediately in `/console` (`Fix doc` · `Ignore`).
 - Open **Review queue** and approve a pending spoken field note as `security_lead` (showing the 2-way learn loop).
-- Highlight the **Metrics HUD**: live query count, `% resolved on-site`, `p50/p95 first audio`, `6 Indic languages`, and `~₹5 / query` vs `₹420` L3 dev escalation (`~28× ROI`).
+- Highlight the **Metrics HUD**: live query count, `% resolved on-site`, `p50/p95 first audio`, and the **estimated** cost per question. Languages supported today: Hinglish, Hindi and English. The `₹420` L3 escalation and `~28× ROI` figures are estimates, not measurements; say so if you use them.
 
-### Beat 5 (3:15 – 4:00): Gemini Enterprise & Reviewer Benchmark Evidence
-- **Action:** Switch to the **Gemini Enterprise** workspace tab and run the same query inside the governed enterprise chat UI (proving real SSO + Vertex AI Agent Engine integration).
-- **Status (12 Dec 2026):** the Gemini Enterprise app is not registered yet. Until it is, show the same question through `infra/scripts/agent-engine-smoke.py` on Vertex AI Agent Engine and do not claim the Gemini Enterprise UI.
-- **Integration Transparency Note:** Highlight to judges that `openbao/openbao` repo sync, Google Cloud and Vertex AI Agent Engine are live integrations (add Gemini Enterprise only once it is registered), while Jira, Slack, Staging Portal, CRM, and Brief Mailer run as inspectable `mock-services` for repeatable, side-effect-safe demo execution.
-- Flash the `FB-01` & `FB-02` benchmark summary (`p95 TTFA < 950 ms` in noisy Hinglish; `100-PR drift` F1 score & `< ₹5/PR`).
+### Beat 5 (3:15 – 4:00): Vertex AI Agent Engine & Reviewer Benchmark Evidence
+- **Gemini Enterprise, status quo (12 Dec 2026): not registered.** No Gemini Enterprise app exists on the project, so this beat does not use a Gemini Enterprise tab, chat UI or SSO.
+- **Action:** run the same question through `infra/scripts/agent-engine-smoke.py` on **Vertex AI Agent Engine**: the core developer gets `file:line` provenance, the support engineer gets the same verdict without it, and an unknown user is refused.
+- **Integration Transparency Note:** Highlight to judges that `openbao/openbao` repo sync, Google Cloud (Gemini Live, Cloud Run) and Vertex AI Agent Engine are live integrations, Gemini Enterprise is not registered, and Jira, Slack, Staging Portal, CRM and Brief Mailer run as inspectable `mock-services` for repeatable, side-effect-safe demo execution.
+- Show the measured benchmark numbers, not the targets:
+  - **Latency (FB-01 target p50 ≤ 700 ms, not met):** median 1.7 s to first audio in the M2 rehearsal. No noisy-room recordings exist yet, so no noisy-room number is claimed.
+  - **Drift on real PRs (FB-02, offline rules, 12 Dec 2026):** 42 merged `openbao/openbao` PRs, 11 with drift: F1 **0.35** (precision 0.50, recall 0.27, false-positive rate 0.10). Evidence: `docs/evidence/fb02/2026-12-12-real-prs-rules-baseline.json`. The Gemini run on the same 42 PRs is not done yet.
+  - **Drift pipeline at scale (synthetic, 12 Dec 2026):** 100 synthetic PRs and 70 concurrent webhooks, deduplicated to 15 alerts, about ₹2.19 per PR (estimate). F1 there is 1.0 only because the rules and the synthetic mutator share an author, so present it as a pipeline test, not accuracy. Evidence: `docs/evidence/fb02/2026-12-12-synthetic-pipeline-test.json`.
 
 ---
 
@@ -58,7 +67,7 @@ This runbook aligns the live 3–5 minute hackathon presentation directly with S
 | Mode | When to Use | How It Works |
 | :--- | :--- | :--- |
 | **Mode A: Live Mic + Live Gemini Live** | Quiet/normal audio + strong venue Wi-Fi | Live headset mic → browser AudioWorklet → Cloud Run WebSocket → Gemini Live API (`SUTRA_ENV=gcp`). |
-| **Mode B: Pre-Recorded Noisy Hinglish WAV Injector** | Loud hall echo or mic hardware glitch | One-click button in `/voice` streams real pre-recorded 16kHz PCM16 Hinglish + 70dB server-room noise WAV chunks over the **real WebSocket** into the **live Gemini Live API**. Zero risk of venue acoustic feedback! |
+| **Mode B: Typed fallback** | Loud hall echo or mic hardware glitch | Type the question in `/voice`; it goes over the same WebSocket to Gemini Live and the answer is spoken. Say on screen that the line was typed. (A pre-recorded WAV injector was planned, but the repo has no recordings yet: `fixtures/audio/live/` holds only the manifest and recording script.) |
 | **Mode C: Offline Local Mock Mode** | Venue Wi-Fi outage | Run local stack with `SUTRA_ENV=mock` on laptop (`localhost:3000`). Full WebSocket audio, barge-in, 8 tools, ACLs, confirmation gate, and Console work identically with zero internet. |
 
 ---
@@ -69,14 +78,15 @@ This runbook aligns the live 3–5 minute hackathon presentation directly with S
 - [ ] **Code-to-Capability Extractor:** Extracts `feature × version × config` from real `openbao/openbao` (`plugins/database/*`, `builtin/logical/ssh/*`, `CODEOWNERS`) + synthesized Jira/Slack feeds.
 - [ ] **CI Doc–Code Drift Guard:** PR webhook detects OpenBao Go plugin vs `website/content/docs/secrets/**/*.mdx` mismatch.
 - [ ] **Vernacular Real-Time Voice:** Hinglish/Hindi/English streaming + mid-sentence barge-in (`"Ruko—auth scram-sha-256 hai!"`).
-- [ ] **Multi-Source, Role-Safe Grounding:** Support sees `pg-connector v3.9 · Jira PAM-4821`; Devs see `plugins/database/postgresql/scram/scram.go:<line>`.
+- [ ] **Multi-Source, Role-Safe Grounding:** Support sees `pg-connector v3.9 · Jira PAM-4821`; Devs see `internal/builtin/database/postgresql/scram/scram.go:<line>`.
 - [ ] **On-the-Spot Actions & Read-Back:** Stages pack + emails verified brief + routes `CODEOWNERS` RFE via `mock-services` only after `"Haan"`.
 - [ ] **2-Way Learn Loop:** Spoken field note → Lead review queue → KB update.
-- [ ] **Live HUD & Unit Economics:** Tracks TTFA, resolution rate, 6 Indic languages, and `₹/query` (`~₹5`).
-- [ ] **Gemini Enterprise + GCP Integration:** ADK agent deployed on Vertex AI Agent Engine and registered in Gemini Enterprise.
+- [ ] **Live HUD & Unit Economics:** Tracks TTFA, resolution rate and estimated `₹/query`.
+- [x] **GCP Integration:** ADK agent deployed on Vertex AI Agent Engine (6 Dec 2026).
+- [ ] **Gemini Enterprise:** status quo (12 Dec 2026) **not registered**. Registering needs a Gemini Enterprise licence or trial, the `discoveryengine.admin` role and an identity provider ([04](04-GCP-AND-GEMINI-ENTERPRISE-INTEGRATION.md) §7). Until then, the submission says "Agent Engine deployed; Gemini Enterprise not registered".
 
 ### Reviewer Feedback Gates (`Feedback.jpeg`)
-- [ ] **`FB-01` Passed:** Sub-second Hinglish (`p50 ≤ 700 ms`, `p95 ≤ 950 ms`) & `Entity F1 ≥ 0.92` at 10 dB server-room noise.
-- [ ] **`FB-02` Passed:** 100-PR drift-at-scale benchmark (`F1 ≥ 0.91`, `FPR ≤ 0.08`, 50 concurrent webhooks, `≤ ₹5/PR`).
+- [ ] **`FB-01` target (not met):** Sub-second Hinglish (`p50 ≤ 700 ms`, `p95 ≤ 950 ms`) & `Entity F1 ≥ 0.92` at 10 dB server-room noise. Measured: median 1.7 s (M2, quiet room). Noisy-room clips not recorded yet.
+- [ ] **`FB-02` target (not met on real PRs):** `F1 ≥ 0.91`, `FPR ≤ 0.08`, `≤ ₹5/PR`. Measured offline on 42 real PRs: F1 0.35, FPR 0.10. Synthetic pipeline test: 70 concurrent webhooks, ~₹2.19/PR (estimate). Gemini run not done.
 - [ ] **`FB-03` Passed:** Strict ACLs (`0%` raw code leaks across 6 roles & 15+ red-team prompts).
 - [ ] **`FB-04` Passed:** Spoken confirmation gate (`12/12` edge-case tests passing; zero unconfirmed briefs/mutations).
