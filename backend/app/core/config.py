@@ -61,6 +61,10 @@ class Settings(BaseSettings):
     voice_live_enabled: bool = True
     # Optional BCP-47 speech language for Gemini Live output (e.g. "hi-IN"); empty = auto.
     gemini_live_language: str = ""
+    # Gemini Live end-of-speech silence window. It is part of every turn's time to first
+    # audio; 600 ms is the value the M2 rehearsal passed with. Lower values (300-400 ms) are
+    # untested live and may cut a slow speaker off mid-sentence.
+    live_silence_duration_ms: int = 600
     # Agent Engine / Gemini Enterprise -> backend tool calls (POST /api/agent-tools/*).
     # Shared secret the deployed agent presents; empty disables the endpoint entirely.
     agent_service_key: str = ""

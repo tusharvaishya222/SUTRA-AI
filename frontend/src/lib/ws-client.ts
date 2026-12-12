@@ -29,7 +29,16 @@ export type VoiceServerEvent =
       ticket?: { ticket_id?: string };
     }
   | { type: "agent.barge_in"; cancelled_turn_id: string | null; barge_in_cancel_ms: number | null; source?: "speech" | "button" | "gemini" }
-  | { type: "metrics.turn"; turn_id: string | null; ttfa_ms: number; mode?: string; barge_in_cancel_ms: number | null; tool_latency_ms: number; estimated_cost_inr: number };
+  | { type: "metrics.turn"; turn_id: string | null; ttfa_ms: number; mode?: string; barge_in_cancel_ms: number | null; tool_latency_ms: number; estimated_cost_inr: number; breakdown?: TurnLatencyBreakdown };
+
+/** Where a Gemini Live turn's time to first audio went, in ms after the caller stopped speaking. */
+export interface TurnLatencyBreakdown {
+  silence_window_ms: number | null;
+  first_transcript_ms: number | null;
+  tools: { name: string; start_ms: number; end_ms: number | null; duration_ms: number | null }[];
+  tool_ms_total: number;
+  first_audio_ms: number | null;
+}
 
 export interface VoiceClientCallbacks {
   onOpen?: () => void;

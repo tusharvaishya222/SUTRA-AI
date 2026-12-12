@@ -891,3 +891,30 @@ async def test_rfe_filed_with_propose_action_gets_no_note(monkeypatch) -> None:
         await bridge.handle_event(ev)
     await bridge._maybe_nudge()
     assert not [t for t in bridge.queue.texts if "create_rfe_ticket" in t]
+
+
+@pytest.mark.integration
+async def test_turn_latency_breakdown_reports_transcript_tools_and_first_audio(monkeypatch) -> None:
+    """Plan item 3a: each voiced turn reports where its time to first audio went."""
+    bridge, _ws = _bare_bridge(monkeypatch)
+    bridge.container.settings.live_silence_duration_ms = 600
+    bridge._start_turn_clock()  # the caller's last voiced frame
+    await bridge.handle_event(_ev(input_transcription=SimpleNamespace(text="PG 16 chalega?", finished=False), partial=True))
+    await bridge.handle_event(_tool_call("c1", "capability_lookup"))
+    await bridge.handle_event(_tool_result("c1", "capability_lookup"))
+    await bridge.handle_event(_tool_call("c2", "tenant_pack_check"))
+    await bridge.handle_event(_tool_result("c2", "tenant_pack_check"))
+    await bridge.handle_event(_audio())
+
+    b = bridge._turn_breakdown()
+    assert b["silence_window_ms"] == 600
+    assert b["first_transcript_ms"] is not None
+    assert [t["name"] for t in b["tools"]] == ["capability_lookup", "tenant_pack_check"]
+    assert all(t["end_ms"] is not None and t["duration_ms"] >= 0 for t in b["tools"])
+    assert b["tool_ms_total"] == sum(t["duration_ms"] for t in b["tools"])
+    assert b["first_audio_ms"] is not None and b["first_audio_ms"] >= b["tools"][-1]["end_ms"]
+
+    # A new voiced turn starts a fresh breakdown.
+    bridge._start_turn_clock()
+    fresh = bridge._turn_breakdown()
+    assert fresh["tools"] == [] and fresh["first_transcript_ms"] is None

@@ -100,6 +100,10 @@ class LiveVoiceBridge:
         self._agent_partial: list[str] = []
         self._turn_t0: float | None = None
         self._first_audio_ms: int | None = None
+        # Latency breakdown for the current voiced turn, in ms after the end of speech:
+        # first transcript text, and each tool call's start and end (item 3a of the plan).
+        self._transcript_ms: int | None = None
+        self._tool_marks: dict[str, dict[str, Any]] = {}
         self._task: asyncio.Task[None] | None = None
         self._watchdog: asyncio.Task[None] | None = None
         self._send_lock = asyncio.Lock()
@@ -430,6 +434,8 @@ class LiveVoiceBridge:
 
         it = getattr(event, "input_transcription", None)
         if it is not None and it.text:
+            if self._transcript_ms is None:
+                self._transcript_ms = self._since_turn_start()
             self._new_user_input()
             if partial:
                 self._user_partial.append(it.text)
@@ -466,9 +472,19 @@ class LiveVoiceBridge:
                 if fc.name == "propose_action":
                     self._proposed_in_turn = True
                 self._tools_in_flight[fc.id or fc.name or ""] = time.monotonic()
+                start_ms = self._since_turn_start()
+                if start_ms is not None:
+                    self._tool_marks[fc.id or fc.name or ""] = {
+                        "name": fc.name,
+                        "start_ms": start_ms,
+                        "end_ms": None,
+                    }
             fr = getattr(part, "function_response", None)
             if fr is not None:
                 self._tools_in_flight.pop(fr.id or fr.name or "", None)
+                mark = self._tool_marks.get(fr.id or fr.name or "")
+                if mark is not None and mark["end_ms"] is None:
+                    mark["end_ms"] = self._since_turn_start()
                 self._last_tool_result_at = time.monotonic()
                 self._spoke_since_tool_result = False
                 resp = fr.response or {}
@@ -698,13 +714,50 @@ class LiveVoiceBridge:
     def _start_turn_clock(self) -> None:
         self._turn_t0 = time.perf_counter()
         self._first_audio_ms = None
+        self._transcript_ms = None
+        self._tool_marks = {}
+
+    def _since_turn_start(self) -> int | None:
+        if self._turn_t0 is None:
+            return None
+        return max(0, round((time.perf_counter() - self._turn_t0) * 1000))
+
+    def _turn_breakdown(self) -> dict[str, Any]:
+        """Where the time to first audio went, in ms after the caller's last voiced audio.
+
+        The server-side VAD silence window is part of that time: Gemini waits that long after
+        speech ends before it treats the turn as finished, so it is reported alongside.
+        """
+        tools = [
+            {
+                "name": m["name"],
+                "start_ms": m["start_ms"],
+                "end_ms": m["end_ms"],
+                "duration_ms": (m["end_ms"] - m["start_ms"]) if m["end_ms"] is not None else None,
+            }
+            for m in self._tool_marks.values()
+        ]
+        tool_ms = sum(t["duration_ms"] or 0 for t in tools)
+        silence = getattr(self.container.settings, "live_silence_duration_ms", None)
+        return {
+            "silence_window_ms": silence,
+            "first_transcript_ms": self._transcript_ms,
+            "tools": tools,
+            "tool_ms_total": tool_ms,
+            "first_audio_ms": self._first_audio_ms,
+        }
 
     async def _finish_turn_metrics(self) -> None:
         ttfa = self._first_audio_ms
+        breakdown = self._turn_breakdown()
         self._turn_t0 = None
         self._first_audio_ms = None
+        self._transcript_ms = None
+        self._tool_marks = {}
         if ttfa is None:
             return
+        tool_ms = breakdown["tool_ms_total"]
+        logger.info("live turn latency breakdown %s", breakdown)
         cost = estimate_turn_cost_inr(
             audio_seconds=20.0, tool_calls=2, provider_mode=self.container.settings.sutra_env
         )
@@ -715,7 +768,7 @@ class LiveVoiceBridge:
                 "language": "live",
                 "ttfa_ms": ttfa,
                 "barge_in_cancel_ms": None,
-                "tool_latency_ms": 0,
+                "tool_latency_ms": tool_ms,
                 "resolved_onsite": True,
                 "estimated_cost_inr": cost,
             }
@@ -726,9 +779,10 @@ class LiveVoiceBridge:
                 "turn_id": None,
                 "ttfa_ms": ttfa,
                 "barge_in_cancel_ms": None,
-                "tool_latency_ms": 0,
+                "tool_latency_ms": tool_ms,
                 "estimated_cost_inr": cost,
                 "mode": "gemini_live",
+                "breakdown": breakdown,
             }
         )
 
