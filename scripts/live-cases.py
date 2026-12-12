@@ -1,4 +1,4 @@
-"""Multi-scenario Gemini Live check: 7 typed questions in ONE Live session.
+"""Multi-scenario Gemini Live check: 8 typed questions in ONE Live session.
 
 Covers products, tenants and outcomes beyond the PG 16 / FinBank demo story:
 supported now, needs an upgrade (offer to stage), and not in the catalog (unverified -> RFE).
@@ -107,6 +107,17 @@ CASES = [
         [],
         ["not verified", "verified nahi", "unverified", "verify nahi", "confirm nahi"],
         why="MongoDB is not in the capability catalog: must say unverified and offer an RFE.",
+    ),
+    Case(
+        "C8-cockroachdb-honest-rfe",
+        "CockroachDB 23 pe password rotation chalega kya?",
+        ["rfe"],
+        ["not verified", "verified nahi", "unverified", "verify nahi", "confirm nahi"],
+        expect_events=["action.proposal"],
+        why=(
+            "No evidence anywhere: must say unverified AND actually file the RFE proposal "
+            "(an action.proposal event), not just offer it out loud. Never confirmed here."
+        ),
     ),
 ]
 
