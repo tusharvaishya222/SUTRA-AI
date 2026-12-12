@@ -277,3 +277,35 @@ async def test_gemini_vertex_generate_grounded_reply_and_fallback() -> None:
     )
     assert "acme/auth-service" in fallback
     assert "1 code and 1 doc" in fallback
+
+
+async def test_generic_repo_sync_records_start_pending_review(tmp_path: Path) -> None:
+    """Plan item 6: one developer's ad-hoc sync must not add approved 'truth' for everyone."""
+    db_file = tmp_path / "pending.db"
+    container = build_container(
+        settings=Settings(sutra_env="mock", database_url=str(db_file)),
+        db_path=db_file,
+        artifact_dir=tmp_path / "artifacts",
+        repo_dir=OPENBAO_DIR,
+    )
+    await container.store.initialize()
+    container.repo_sync.cache_root = tmp_path / "synced"
+    repo_dir = container.repo_sync.cache_root / "acme__auth-service"
+    (repo_dir / "src").mkdir(parents=True)
+    (repo_dir / "src" / "oauth.py").write_text("def verify_pkce() -> bool:\n    return True\n")
+
+    status = await container.repo_sync.sync_repo(
+        repo_url="https://github.com/acme/auth-service", skip_network=True
+    )
+    assert status["capabilities_count"] == 1
+
+    approved = await container.store.lookup_capability(
+        product="acme/auth-service", capability_key="repo_code_truth", approved_only=True
+    )
+    assert approved == []
+    pending = await container.store.lookup_capability(
+        product="acme/auth-service", capability_key="repo_code_truth", approved_only=False
+    )
+    assert [r["review_status"] for r in pending] == ["pending"]
+    assert pending[0]["approved_by"] is None
+    assert "pending review" in pending[0]["release_citation"]

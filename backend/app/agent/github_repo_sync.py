@@ -223,7 +223,7 @@ class GitHubRepoSyncService:
                     "repo": repo_slug,
                     "branch": branch,
                     "file": rel,
-                    "release_citation": f"{repo_slug} ({branch}) verified code sync",
+                    "release_citation": f"{repo_slug} ({branch}) code sync, pending review",
                 },
             )
             if idx <= 20:
@@ -238,16 +238,18 @@ class GitHubRepoSyncService:
                         "auth_mode": "verified_source",
                         "config_constraints_json": {"source_ext": file_path.suffix},
                         "status": "supported",
-                        "release_citation": f"{repo_slug} ({branch}) verified code sync",
+                        "release_citation": f"{repo_slug} ({branch}) code sync, pending review",
                         "code_provenance_json": {
                             "repo": repo_slug,
                             "file": rel,
                             "line": 1,
                             "symbol": file_path.stem,
                         },
-                        "trust_score": 0.95,
-                        "review_status": "approved",
-                        "approved_by": "github-sync",
+                        # A file existing in a synced repo says nothing about what is supported:
+                        # these records stay out of answers until a person approves them.
+                        "trust_score": 0.5,
+                        "review_status": "pending",
+                        "approved_by": None,
                         "updated_at": now,
                     }
                 )
