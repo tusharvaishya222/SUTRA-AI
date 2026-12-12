@@ -16,6 +16,7 @@ from app.core.entities import (
     TENANT_ALIASES,
     extract_entities_deterministic,
 )
+from app.core.replies import compose_grounded_reply
 from app.ports.ai import DriftClassification
 
 logger = logging.getLogger(__name__)
@@ -230,6 +231,46 @@ class GeminiVertexProvider:
             logger.warning("extract_repo_capabilities fallback for %s: %s", file_path, exc)
             return []
         return list(data) if isinstance(data, list) else []
+
+    async def generate_grounded_reply(
+        self,
+        *,
+        user_text: str,
+        language: str,
+        facts: dict[str, Any],
+    ) -> str:
+        """Generate a concise reply strictly from verified tool & repo-scan facts via Gemini."""
+        lang_label = (
+            "Hindi (Devanagari)"
+            if language == "hi"
+            else "English"
+            if language == "en"
+            else "Hinglish (Hindi in Latin script with technical terms)"
+        )
+        prompt = (
+            "You are Sutra, an enterprise support decision assistant. "
+            f"Reply in {lang_label} in 1 or 2 concise sentences.\n"
+            "Rules:\n"
+            "- State ONLY facts present in the verified JSON facts below.\n"
+            "- Never invent versions, support claims, file paths, or ticket IDs.\n"
+            "- If outcome is 'unverified', state that support could not be verified (never say unsupported) "
+            "and offer to file an RFE with the owner if provided.\n\n"
+            f"User message: {user_text}\n"
+            f"Verified facts: {json.dumps(facts, ensure_ascii=False)}"
+        )
+        try:
+            response = await asyncio.to_thread(
+                self._generate_content,
+                model=self.settings.gemini_fast_model,
+                contents=prompt,
+                config={"temperature": 0.1},
+            )
+            text = (getattr(response, "text", None) or "").strip()
+            if text:
+                return text
+        except Exception as exc:  # noqa: BLE001 - fall back to dynamic composer on API errors
+            logger.warning("generate_grounded_reply Vertex fallback: %s", exc)
+        return compose_grounded_reply(facts, language)
 
     async def embed_text(self, text: str) -> list[float]:
         response = await asyncio.to_thread(

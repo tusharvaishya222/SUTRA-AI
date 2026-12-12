@@ -97,6 +97,7 @@ class RemoteSutraTools:
         auth_mode: str | None = None,
         connector: str | None = None,
         connector_version: str | None = None,
+        query: str | None = None,
     ) -> dict[str, Any]:
         return await self._call(
             "capability_lookup",
@@ -107,6 +108,7 @@ class RemoteSutraTools:
                 "auth_mode": auth_mode,
                 "connector": connector,
                 "connector_version": connector_version,
+                "query": query,
             },
         )
 
@@ -121,6 +123,25 @@ class RemoteSutraTools:
         self, query: str, tool_context: ToolContext, top_k: int = 5
     ) -> dict[str, Any]:
         return await self._call("search_knowledge", tool_context, {"query": query, "top_k": top_k})
+
+    async def scan_repo(
+        self,
+        query: str,
+        tool_context: ToolContext,
+        product: str | None = None,
+        capability_key: str | None = None,
+        auth_mode: str | None = None,
+    ) -> dict[str, Any]:
+        return await self._call(
+            "scan_repo",
+            tool_context,
+            {
+                "query": query,
+                "product": product,
+                "capability_key": capability_key,
+                "auth_mode": auth_mode,
+            },
+        )
 
     async def propose_action(
         self,
@@ -184,6 +205,7 @@ TOOL_NAMES = (
     "capability_lookup",
     "tenant_pack_check",
     "search_knowledge",
+    "scan_repo",
     "propose_action",
     "execute_confirmed_action",
     "find_code_owner",

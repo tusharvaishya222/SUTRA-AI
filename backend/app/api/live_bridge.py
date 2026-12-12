@@ -29,7 +29,6 @@ from app.core.confirmation import (
     is_new_request,
 )
 from app.core.dlp import enforce_dlp
-from app.core.replies import UNVERIFIED_HINGLISH_LINE
 from app.core.telemetry import estimate_turn_cost_inr
 
 if TYPE_CHECKING:
@@ -63,10 +62,10 @@ STALL_NUDGE_SEC = 3.0
 # user gets no card to approve. If it hasn't filed it this long after saying it, it is told to.
 RFE_NUDGE_SEC = 2.0
 RFE_NUDGE_NOTE = (
-    "The capability lookup found no matching evidence. Compatibility is unknown. "
-    "Call propose_action with action_type create_rfe_ticket to show the pending RFE card. "
-    f'After the proposal succeeds, use "{UNVERIFIED_HINGLISH_LINE}" if you have not already '
-    'said it correctly. Then ask "Code owner ko RFE file karun?" and wait for confirmation.'
+    "The capability lookup and repository scan found no matching evidence, so compatibility is "
+    "unverified. Call propose_action with action_type create_rfe_ticket to show the pending RFE "
+    "card. Clearly tell the user that support could not be verified, ask whether to file an RFE "
+    "with the code owner, and wait for confirmation."
 )
 STALL_NUDGE_NOTE = (
     "You have all the tool results. Answer the user's last question now in one or two short "
@@ -338,9 +337,8 @@ class LiveVoiceBridge:
         logger.info("client brief %s held for editing", action_id)
         note = (
             f"The user is editing the client brief on screen; action {action_id} is on hold. "
-            "Do not propose or execute anything until they save it. If they say yes before "
-            'that, ask them to save the edit first. Reply now with only: "Theek hai, edit kar '
-            'lijiye."'
+            "Do not propose or execute anything until they save it. If they confirm before saving, "
+            "ask them to save the edit first. Briefly acknowledge that they can edit the brief now."
         )
         self._start_turn_clock()
         self._send_note(note)
@@ -375,9 +373,9 @@ class LiveVoiceBridge:
         change = "edited the client brief" if record["edited"] else "reviewed the client brief"
         note = (
             f"The user {change} on screen. Action {action_id} is void. The brief now waits "
-            f"as action_id {new_id}. In one short sentence ask whether to send it "
-            f'("Brief bhej dun?") and wait. Only after a clear yes call '
-            f"execute_confirmed_action with action_id {new_id}."
+            f"as action_id {new_id}. In one short sentence ask whether to send the updated brief "
+            f"and wait. Only after a clear confirmation call execute_confirmed_action with "
+            f"action_id {new_id}."
         )
         self._new_user_input()
         self._start_turn_clock()
@@ -600,9 +598,8 @@ class LiveVoiceBridge:
         self._send_note(STALL_NUDGE_NOTE)
 
     def _send_note(self, note: str) -> None:
-        """Tell the model what happened on screen. Notes are in English, so remind it that
-        its spoken reply stays in Hinglish (otherwise it tends to switch language and accent)."""
-        note += " Reply to the user in Hinglish, in the same Indian accent as before."
+        """Tell the model what happened on screen without overriding the user's language."""
+        note += " Reply concisely in the user's language (defaulting to Hinglish in the same Indian accent as before)."
         self.queue.send_content(types.Content(role="user", parts=[types.Part(text=note)]))
 
     def _new_user_input(self) -> None:

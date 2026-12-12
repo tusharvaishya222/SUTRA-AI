@@ -867,8 +867,9 @@ async def test_rfe_offered_out_loud_without_a_card_is_filed_after_one_note(monke
     await bridge._maybe_nudge()
     notes = [t for t in bridge.queue.texts if "create_rfe_ticket" in t]
     assert len(notes) == 1
-    assert "Is configuration ka support main verify nahi kar saka." in notes[0]
-    assert 'ask "Code owner ko RFE file karun?" and wait for confirmation' in notes[0]
+    assert "could not be verified" in notes[0]
+    assert "code owner" in notes[0].lower()
+    assert "confirmation" in notes[0].lower()
 
 
 @pytest.mark.integration

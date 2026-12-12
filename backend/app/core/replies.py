@@ -1,78 +1,207 @@
-"""Spoken reply templates for the deterministic voice engine, per user language.
-
-'hi' = Devanagari Hindi. Everything else ('hi-Latn', 'en') keeps the Hinglish wording
-the demo and E2E suite were built around. Product names, versions and ticket IDs
-stay in Latin script in both, as engineers say them.
-"""
+"""Dynamic result-grounded reply composer for voice/text turns across en, hi-Latn, and hi."""
 
 from __future__ import annotations
 
 from typing import Any
 
-UNVERIFIED_HINGLISH_LINE = "Is configuration ka support main verify nahi kar saka."
 
-_TEMPLATES: dict[str, dict[str, str]] = {
-    "confirm_failed": {
-        "hi-Latn": "Yeh confirm nahi ho paya. Ek baar phir boliye.",
-        "hi": "यह confirm नहीं हो पाया। एक बार फिर बोलिए।",
-    },
-    "done_brief": {
-        "hi-Latn": "Ho gaya. Staging par {target} lag gaya aur brief {brief_id} email kar diya.",
-        "hi": "हो गया। Staging पर {target} लग गया और brief {brief_id} ईमेल कर दिया।",
-    },
-    "done_generic": {
-        "hi-Latn": "Ho gaya.",
-        "hi": "हो गया।",
-    },
-    "brief_on_hold": {
-        "hi-Latn": "Brief abhi edit ho raha hai. Pehle Save kijiye, phir Haan boliye.",
-        "hi": "ब्रीफ अभी एडिट हो रहा है। पहले Save कीजिए, फिर हाँ बोलिए।",
-    },
-    "cancelled": {
-        "hi-Latn": "Theek hai, cancel kar diya. Kuch stage ya email nahi hua.",
-        "hi": "ठीक है, cancel कर दिया। कुछ stage या ईमेल नहीं हुआ।",
-    },
-    "reprompt": {
-        "hi-Latn": "Samjha nahi. Haan ya nahi?",
-        "hi": "समझा नहीं। हाँ या नहीं?",
-    },
-    "field_note_saved": {
-        "hi-Latn": "Note save ho gaya. Security lead approve karenge, tab se main ise use karunga.",
-        "hi": "नोट सेव हो गया। Security lead approve करेंगे, तब से मैं इसे use करूँगा।",
-    },
-    "ambiguous_product": {
-        "hi-Latn": "Aapne {products} dono bola. Kaunsa check karun?",
-        "hi": "आपने {products} दोनों कहा। कौन सा check करूँ?",
-    },
-    "unverified": {
-        "hi-Latn": (
-            "{product} par {auth} ke liye na code mein kuch hai, na release notes mein, "
-            "isliye confirm nahi kar sakta. {owner} ko RFE file karun?"
-        ),
-        "hi": (
-            "{product} पर {auth} के लिए न code में कुछ है, न release notes में, "
-            "इसलिए confirm नहीं कर सकता। {owner} को RFE file करूँ?"
-        ),
-    },
-    "needs_upgrade": {
-        "hi-Latn": (
-            "Yeh {min_ver} se chalta hai, aur {tenant} abhi {installed} par hai, toh rotation fail hoga. "
-            "{tenant}-Staging par {target} stage karke brief bhej dun?"
-        ),
-        "hi": (
-            "यह {min_ver} से चलता है, और {tenant} अभी {installed} पर है, तो rotation फ़ेल होगा। "
-            "{tenant}-Staging पर {target} stage करके brief भेज दूँ?"
-        ),
-    },
-    "supported": {
-        "hi-Latn": "Haan, {tenant} ke {version} par {product} {auth} chalega. Source: {proof}.",
-        "hi": "हाँ, {tenant} के {version} पर {product} {auth} चलेगा। स्रोत: {proof}।",
-    },
-}
+def _lang_bucket(language: str) -> str:
+    if language == "hi":
+        return "hi"
+    if language == "en":
+        return "en"
+    return "hi-Latn"
 
 
-def reply(key: str, language: str, **values: Any) -> str:
-    """Render a reply template in Devanagari for 'hi', otherwise Hinglish."""
-    variants = _TEMPLATES[key]
-    template = variants["hi"] if language == "hi" else variants["hi-Latn"]
-    return template.format(**values)
+def _join_citations(facts: dict[str, Any]) -> str:
+    citations = [str(c) for c in (facts.get("citations") or []) if c]
+    provenance = [str(p) for p in (facts.get("provenance_dev") or []) if p]
+    items = citations[:2]
+    if provenance:
+        items.append(provenance[0])
+    return ", ".join(items)
+
+
+def _compose_supported(facts: dict[str, Any], lang: str) -> str:
+    tenant = str(facts.get("tenant") or "")
+    version = str(facts.get("version") or "")
+    product = str(facts.get("product") or "")
+    auth = str(facts.get("auth_mode") or "").strip()
+    subject = f"{product} {auth}".strip() if auth else product
+    proof = _join_citations(facts)
+
+    if lang == "hi":
+        base = f"हाँ, {tenant} के {version} पर {subject} काम करेगा।"
+        return f"{base} स्रोत: {proof}।" if proof else base
+    if lang == "en":
+        base = f"Yes, {subject} is supported on {tenant} ({version})."
+        return f"{base} Source: {proof}." if proof else base
+    base = f"Haan, {tenant} ke {version} par {subject} chalega."
+    return f"{base} Source: {proof}." if proof else base
+
+
+def _compose_needs_upgrade(facts: dict[str, Any], lang: str) -> str:
+    product = str(facts.get("product") or "")
+    auth = str(facts.get("auth_mode") or "").strip()
+    subject = f"{product} {auth}".strip() if auth else product
+    min_ver = str(facts.get("min_version") or facts.get("target_version") or "")
+    target_ver = str(facts.get("target_version") or min_ver)
+    tenant = str(facts.get("tenant") or "")
+    installed = str(facts.get("installed_version") or "")
+    connector = str(facts.get("connector") or "")
+
+    if lang == "hi":
+        return (
+            f"{subject} के लिए {connector} {min_ver} चाहिए, और {tenant} अभी {installed} पर है। "
+            f"क्या {tenant}-Staging पर {target_ver} stage करके client brief भेज दूँ?"
+        )
+    if lang == "en":
+        return (
+            f"{subject} requires {connector} {min_ver}, while {tenant} is currently on {installed}. "
+            f"Should I stage {target_ver} on {tenant}-Staging and email the compatibility brief?"
+        )
+    return (
+        f"{subject} ke liye {connector} {min_ver} chahiye, aur {tenant} abhi {installed} par hai. "
+        f"{tenant}-Staging par {target_ver} stage karke client brief bhej dun?"
+    )
+
+
+def _compose_repo_matched(facts: dict[str, Any], lang: str) -> str:
+    scan = facts.get("repo_scan") or {}
+    repo_slug = str(scan.get("repo_slug") or "repository")
+    code_cnt = int(scan.get("code_match_count") or 0)
+    doc_cnt = int(scan.get("doc_match_count") or 0)
+    terms = ", ".join(str(t) for t in (scan.get("matched_terms") or [])[:4])
+    provenance = [str(p) for p in (facts.get("provenance_dev") or []) if p]
+    loc = f" ({', '.join(provenance[:2])})" if provenance else ""
+
+    if lang == "hi":
+        detail = f" ({terms})" if terms else ""
+        return (
+            f"{repo_slug} repo scan में {code_cnt} code और {doc_cnt} doc matches मिले{detail}{loc}।"
+        )
+    if lang == "en":
+        detail = f" for {terms}" if terms else ""
+        return (
+            f"Scanned {repo_slug} and found {code_cnt} code and {doc_cnt} doc matches{detail}{loc}."
+        )
+    detail = f" ({terms})" if terms else ""
+    return f"{repo_slug} repo scan mein {code_cnt} code aur {doc_cnt} doc matches mile{detail}{loc}."
+
+
+def _compose_unverified(facts: dict[str, Any], lang: str) -> str:
+    product = str(facts.get("product") or "")
+    auth = str(facts.get("auth_mode") or "").strip()
+    owner = str(facts.get("owner") or "")
+    scan = facts.get("repo_scan") or {}
+    repo_slug = str(scan.get("repo_slug") or "repository")
+    files_scanned = int(scan.get("files_scanned") or 0)
+    target = f"{product} ({auth})" if auth and auth != "unknown" else product
+
+    if lang == "hi":
+        return (
+            f"{repo_slug} के {files_scanned} files scan करने के बाद भी {target} के लिए कोई सबूत नहीं मिला, "
+            f"इसलिए इसकी पुष्टि नहीं हो सकी। क्या {owner} को RFE file करूँ?"
+        )
+    if lang == "en":
+        return (
+            f"Scanned {files_scanned} files in {repo_slug} and found no evidence for {target}, "
+            f"so support could not be verified. Should I file an RFE with {owner}?"
+        )
+    return (
+        f"{repo_slug} ke {files_scanned} files scan karne ke baad bhi {target} ke liye koi evidence "
+        f"nahi mila, isliye verify nahi kar sakta. {owner} ko RFE file karun?"
+    )
+
+
+def _compose_action_executed(facts: dict[str, Any], lang: str) -> str:
+    res = facts.get("action_result") or {}
+    brief_id = res.get("brief_id")
+    staged = res.get("staged_receipt") or res.get("receipt") or {}
+    staged_ver = staged.get("target_version") or facts.get("target_version")
+    ticket = res.get("ticket") or {}
+    ticket_id = ticket.get("ticket_id")
+
+    if brief_id:
+        ver_note = f" ({staged_ver})" if staged_ver else ""
+        if lang == "hi":
+            return f"हो गया। Staging पर{ver_note} लागू कर दिया और brief {brief_id} ईमेल कर दिया।"
+        if lang == "en":
+            return f"Done. Staged{ver_note} on staging and emailed brief {brief_id}."
+        return f"Ho gaya. Staging par{ver_note} lag gaya aur brief {brief_id} email kar diya."
+    if ticket_id:
+        if lang == "hi":
+            return f"हो गया। RFE ticket {ticket_id} बना दिया गया है।"
+        if lang == "en":
+            return f"Done. Filed RFE ticket {ticket_id}."
+        return f"Ho gaya. RFE ticket {ticket_id} file kar diya."
+    if staged_ver:
+        if lang == "hi":
+            return f"हो गया। Staging पर {staged_ver} stage कर दिया गया है।"
+        if lang == "en":
+            return f"Done. Staged {staged_ver} on staging."
+        return f"Ho gaya. Staging par {staged_ver} stage kar diya."
+    if lang == "hi":
+        return "हो गया।"
+    if lang == "en":
+        return "Done."
+    return "Ho gaya."
+
+
+def compose_grounded_reply(facts: dict[str, Any], language: str = "en") -> str:
+    """Compose a dynamic, role-safe response strictly from structured tool/repo-scan facts."""
+    lang = _lang_bucket(language)
+    outcome = str(facts.get("outcome") or "")
+
+    if outcome == "supported":
+        return _compose_supported(facts, lang)
+    if outcome == "needs_upgrade":
+        return _compose_needs_upgrade(facts, lang)
+    if outcome == "repo_matched":
+        return _compose_repo_matched(facts, lang)
+    if outcome == "unverified":
+        return _compose_unverified(facts, lang)
+    if outcome == "action_executed":
+        return _compose_action_executed(facts, lang)
+    if outcome == "ambiguous_product":
+        products = " / ".join(str(p) for p in (facts.get("products") or []))
+        if lang == "hi":
+            return f"आपने {products} दोनों का नाम लिया। इनमें से कौन सा जांचना है?"
+        if lang == "en":
+            return f"You mentioned both {products}. Which one should I check?"
+        return f"Aapne {products} dono bola. Inmein se kaunsa check karun?"
+    if outcome == "field_note_saved":
+        review_id = str(facts.get("review_id") or "")
+        if lang == "hi":
+            return f"फील्ड नोट {review_id} सेव हो गया है; security lead के approve करने के बाद उपयोग होगा।"
+        if lang == "en":
+            return f"Saved field note {review_id}; it will be active after security lead approval."
+        return f"Field note {review_id} save ho gaya hai; security lead approve karne ke baad use hoga."
+    if outcome == "brief_on_hold":
+        if lang == "hi":
+            return "ब्रीफ अभी edit हो रहा है। पहले बदलाव सेव करें, फिर पुष्टि करें।"
+        if lang == "en":
+            return "The brief is currently being edited. Save your edit first, then confirm."
+        return "Brief abhi edit ho raha hai. Pehle edit save kijiye, phir confirm kijiye."
+    if outcome == "action_cancelled":
+        if lang == "hi":
+            return "ठीक है, रद्द कर दिया। कोई बदलाव नहीं किया गया।"
+        if lang == "en":
+            return "Cancelled. Nothing was staged or sent."
+        return "Theek hai, cancel kar diya. Kuch stage ya send nahi hua."
+    if outcome == "confirm_failed":
+        reason = str(facts.get("error") or "confirmation_error")
+        if lang == "hi":
+            return f"पुष्टि नहीं हो सकी ({reason})। कृपया फिर से प्रयास करें।"
+        if lang == "en":
+            return f"Could not confirm ({reason}). Please try again."
+        return f"Confirm nahi ho paya ({reason}). Ek baar phir boliye."
+    if outcome == "reprompt":
+        action_type = str(facts.get("action_type") or "action")
+        if lang == "hi":
+            return f"कृपया {action_type} के लिए हाँ या नहीं में पुष्टि करें।"
+        if lang == "en":
+            return f"Please confirm yes or no for {action_type}."
+        return f"Samjha nahi—{action_type} ke liye haan ya nahi boliye."
+
+    return str(facts.get("summary") or "")

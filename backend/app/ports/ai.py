@@ -33,6 +33,14 @@ class LLMProvider(Protocol):
 
     async def extract_entities(self, text: str) -> dict[str, Any]: ...
 
+    async def generate_grounded_reply(
+        self,
+        *,
+        user_text: str,
+        language: str,
+        facts: dict[str, Any],
+    ) -> str: ...
+
 
 class VectorStore(Protocol):
     """Port for cross-lingual semantic retrieval over approved capabilities & caveats."""

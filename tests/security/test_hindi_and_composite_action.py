@@ -155,7 +155,7 @@ async def test_one_haan_is_one_audited_action(env) -> None:
 async def test_two_products_ask_instead_of_guessing(env) -> None:
     container, _ = env
     t = await _turn(container, "s-amb", "MySQL 8 se PG 16 migrate karke rotation chalega?")
-    assert "Kaunsa check karun" in t.transcript_agent
+    assert "kaunsa check karun" in t.transcript_agent.lower()
     assert t.proposal is None and not t.citations
 
 

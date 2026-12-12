@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 import httpx
 
+from app.agent.repo_scanner import project_repo_scan, scan_repository
 from app.core.acl import (
     PermissionDeniedError,
     assert_permission,
@@ -124,6 +125,7 @@ class SutraToolkit:
         auth_mode: str | None = None,
         connector: str | None = None,
         connector_version: str | None = None,
+        query: str | None = None,
     ) -> dict[str, Any]:
         """Look up verified product/connector capability truth and role-safe Jira caveats.
 
@@ -155,13 +157,46 @@ class SutraToolkit:
             p for p in (project_jira_caveat(c, self.user_ctx) for c in raw_caveats) if p is not None
         ]
 
+        scan_query = " ".join(x for x in (product, capability_key, auth_mode or "", query or "") if x)
+        raw_scan = scan_repository(
+            self.container.repo_sync.local_path,
+            self.container.repo_sync.repo_slug,
+            query=scan_query,
+            product=product,
+            capability=capability_key,
+            auth_mode=auth_mode,
+        )
+        projected_scan = project_repo_scan(raw_scan, self.user_ctx)
+
         if not projected_caps:
+            if raw_scan["evidence_found"]:
+                dev_prov = (
+                    [m["file_line"] for m in raw_scan.get("code_matches", [])[:3]]
+                    if self.user_ctx.can_view_code_provenance
+                    else []
+                )
+                await self._emit(
+                    {
+                        "type": "proof.citation",
+                        "citations": projected_scan["citations"],
+                        "provenance_dev": dev_prov,
+                        "role_safe": True,
+                    }
+                )
+                return {
+                    "status": "repo_matched",
+                    "repo_scan": projected_scan,
+                    "capabilities": [],
+                    "caveats": projected_cavs,
+                }
             return {
                 "status": "unverified",
                 "message": (
-                    "No matching evidence was found. Compatibility is unknown. "
-                    "Tell the user you couldn't verify support."
+                    f"No matching evidence was found in the capability graph or synced repository "
+                    f"({projected_scan['repo_slug']}, {projected_scan['files_scanned']} files scanned). "
+                    "Compatibility is unknown; support could not be verified."
                 ),
+                "repo_scan": projected_scan,
                 "capabilities": [],
                 "caveats": projected_cavs,
             }
@@ -192,7 +227,46 @@ class SutraToolkit:
             "latest_supported_version": supported_versions[-1] if supported_versions else None,
             "capabilities": projected_caps,
             "caveats": projected_cavs,
+            "repo_scan": projected_scan,
         }
+
+    async def scan_repo(
+        self,
+        query: str,
+        product: str | None = None,
+        capability_key: str | None = None,
+        auth_mode: str | None = None,
+    ) -> dict[str, Any]:
+        """Scan the currently synced repository source code and docs for live evidence.
+
+        Use this whenever checking features, protocols, or configuration flags directly in the
+        synced repository. Returns role-safe scan counts and citations (plus file:line provenance
+        for developer roles only).
+        """
+        raw_scan = scan_repository(
+            self.container.repo_sync.local_path,
+            self.container.repo_sync.repo_slug,
+            query=query,
+            product=product,
+            capability=capability_key,
+            auth_mode=auth_mode,
+        )
+        projected = project_repo_scan(raw_scan, self.user_ctx)
+        if raw_scan["evidence_found"]:
+            dev_prov = (
+                [m["file_line"] for m in raw_scan.get("code_matches", [])[:3]]
+                if self.user_ctx.can_view_code_provenance
+                else []
+            )
+            await self._emit(
+                {
+                    "type": "proof.citation",
+                    "citations": projected["citations"],
+                    "provenance_dev": dev_prov,
+                    "role_safe": True,
+                }
+            )
+        return projected
 
     async def tenant_pack_check(
         self,
@@ -589,6 +663,7 @@ class SutraToolkit:
             self.capability_lookup,
             self.tenant_pack_check,
             self.search_knowledge,
+            self.scan_repo,
             self.propose_action,
             self.execute_confirmed_action,
             self.find_code_owner,

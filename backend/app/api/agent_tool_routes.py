@@ -24,6 +24,7 @@ EXPOSED_TOOLS = frozenset(
         "capability_lookup",
         "tenant_pack_check",
         "search_knowledge",
+        "scan_repo",
         "propose_action",
         "execute_confirmed_action",
         "find_code_owner",

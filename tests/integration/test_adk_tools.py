@@ -72,15 +72,15 @@ async def test_adk_agent_and_all_8_tools_end_to_end(tmp_path: Path) -> None:
         support_kit = SutraToolkit(container=container, user_ctx=support_ctx, session_id="sess-1")
         dev_kit = SutraToolkit(container=container, user_ctx=dev_ctx, session_id="sess-dev")
 
-        # 1. The model sees 7 tools: reads + propose/execute. The three mutators
+        # 1. The model sees 8 tools: reads + repo scan + propose/execute. The three mutators
         #    (stage_pack, send_compat_brief, create_rfe_ticket) are not exposed directly.
         adk_agent = create_sutra_adk_agent(support_kit)
         assert isinstance(adk_agent, Agent)
         names = {t.__name__ for t in adk_agent.tools}
-        assert len(names) == 7 and "execute_confirmed_action" in names
+        assert len(names) == 8 and "execute_confirmed_action" in names and "scan_repo" in names
         assert not names & {"stage_pack", "send_compat_brief", "create_rfe_ticket"}
 
-        # 2. capability_lookup: support gets release manifest only; dev gets file:line
+        # 2. capability_lookup & scan_repo: support gets role-safe summary only; dev gets file:line
         sup_lookup = await support_kit.capability_lookup(
             "PostgreSQL 16", "rotate_password", "scram-sha-256"
         )
@@ -88,17 +88,27 @@ async def test_adk_agent_and_all_8_tools_end_to_end(tmp_path: Path) -> None:
         assert sup_lookup["latest_supported_version"] == "v3.9"
         assert all("code_provenance" not in c for c in sup_lookup["capabilities"])
         assert all("internal_notes" not in cav for cav in sup_lookup["caveats"])
+        assert "code_matches" not in sup_lookup["repo_scan"]
 
         dev_lookup = await dev_kit.capability_lookup(
             "PostgreSQL 16", "rotate_password", "scram-sha-256"
         )
         assert dev_lookup["capabilities"][0]["code_provenance"]["file"].endswith("scram.go")
+        assert dev_lookup["repo_scan"]["evidence_found"] is True
+        assert any("scram" in m["file_line"] for m in dev_lookup["repo_scan"]["code_matches"])
+
+        sup_scan = await support_kit.scan_repo("scram-sha-256", product="PostgreSQL 16")
+        assert sup_scan["evidence_found"] is True
+        assert "code_matches" not in sup_scan and "doc_matches" not in sup_scan
+        dev_scan = await dev_kit.scan_repo("scram-sha-256", product="PostgreSQL 16")
+        assert dev_scan["evidence_found"] is True
+        assert any(":" in m["file_line"] for m in dev_scan["code_matches"])
 
         # Unknown combo -> unverified (never guesses)
         unverified = await support_kit.capability_lookup("CockroachDB 24", "rotate_password", "fips")
         assert unverified["status"] == "unverified"
-        assert "Compatibility is unknown." in unverified["message"]
-        assert "couldn't verify support" in unverified["message"]
+        assert "Compatibility is unknown" in unverified["message"]
+        assert "could not be verified" in unverified["message"]
 
         # 3. tenant_pack_check -> FinBank on v3.8
         tenant = await support_kit.tenant_pack_check("finbank", "pg-connector")

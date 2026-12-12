@@ -6,6 +6,7 @@ import re
 from typing import Any
 
 from app.core.entities import extract_entities_deterministic
+from app.core.replies import compose_grounded_reply
 from app.ports.ai import DriftClassification
 
 _VERSION_RE = re.compile(r"\bv\d+\.\d+\b", re.IGNORECASE)
@@ -138,3 +139,13 @@ class MockLLMProvider:
 
     async def extract_entities(self, text: str) -> dict[str, Any]:
         return extract_entities_deterministic(text)
+
+    async def generate_grounded_reply(
+        self,
+        *,
+        user_text: str,
+        language: str,
+        facts: dict[str, Any],
+    ) -> str:
+        _ = user_text
+        return compose_grounded_reply(facts, language)

@@ -17,13 +17,31 @@ from app.core.confirmation import (
     is_new_request,
 )
 from app.core.dlp import enforce_dlp
-from app.core.entities import detect_language
-from app.core.replies import reply as render_reply
+from app.core.entities import TENANT_ALIASES, detect_language
 from app.core.telemetry import estimate_turn_cost_inr
 from app.ports.voice import VoiceTurnOutput
 
 if TYPE_CHECKING:
     from app.core.container import SutraContainer
+
+
+def _format_readback(kind: str, language: str, **values: Any) -> str:
+    if kind == "rfe":
+        product = values.get("product", "")
+        owner = values.get("owner", "")
+        if language == "hi":
+            return f"{product} के लिए {owner} को RFE file करूँ?"
+        if language == "en":
+            return f"File an RFE for {product} with {owner}?"
+        return f"{product} ke liye {owner} ko RFE file karun?"
+    tenant = values.get("tenant", "")
+    connector = values.get("connector", "")
+    target = values.get("target", "")
+    if language == "hi":
+        return f"{tenant}-Staging पर {connector} {target} stage करके brief भेज दूँ?"
+    if language == "en":
+        return f"Stage {connector} {target} on {tenant}-Staging and email the brief?"
+    return f"{tenant}-Staging par {connector} {target} stage karke brief bhej dun?"
 
 
 def _compare_versions(a: str | None, b: str | None) -> int:
@@ -114,16 +132,24 @@ class MockLiveVoiceProvider:
                         action_id=held_id, session_id=session_id, user_ctx=user_ctx
                     )
                     self._held_citations.pop(held_id, None)
-                    reply = render_reply("cancelled", utter_lang)
+                    reply = await self.container.llm.generate_grounded_reply(
+                        user_text=text,
+                        language=utter_lang,
+                        facts={"outcome": "action_cancelled", "action_id": held_id},
+                    )
                     action_result = {"ok": False, "status": "cancelled", "action_id": held_id}
                 else:
-                    reply = render_reply("brief_on_hold", utter_lang)
+                    reply = await self.container.llm.generate_grounded_reply(
+                        user_text=text,
+                        language=utter_lang,
+                        facts={"outcome": "brief_on_hold", "action_id": held_id},
+                    )
                 scan = await enforce_dlp(reply, user_ctx, self.container.store, session_id)
                 return VoiceTurnOutput(
                     turn_id=turn_id,
                     transcript_user=text,
                     transcript_agent=scan.sanitized_text,
-                    language=language_hint,
+                    language=utter_lang,
                     action_result=action_result,
                     pcm_audio_24k=synthesize_pcm16_speech_cadence(duration_ms=240),
                     tool_latency_ms=round((time.perf_counter() - t0) * 1000.0, 2),
@@ -170,13 +196,17 @@ class MockLiveVoiceProvider:
                     )
                 except ConfirmationError as exc:
                     self._active_proposal_by_session.pop(session_id, None)
-                    reply = render_reply("confirm_failed", utter_lang)
+                    reply = await self.container.llm.generate_grounded_reply(
+                        user_text=text,
+                        language=utter_lang,
+                        facts={"outcome": "confirm_failed", "error": exc.code},
+                    )
                     scan = await enforce_dlp(reply, user_ctx, self.container.store, session_id)
                     return VoiceTurnOutput(
                         turn_id=turn_id,
                         transcript_user=text,
                         transcript_agent=scan.sanitized_text,
-                        language=language_hint,
+                        language=utter_lang,
                         action_result={"ok": False, "error": exc.code},
                         pcm_audio_24k=synthesize_pcm16_speech_cadence(duration_ms=240),
                         tool_latency_ms=round((time.perf_counter() - t0) * 1000.0, 2),
@@ -191,23 +221,23 @@ class MockLiveVoiceProvider:
                         proposal_ctx=active_prop,
                     )
                     self._active_proposal_by_session.pop(session_id, None)
-                    brief_id = action_res.get("brief_id")
-                    reply = (
-                        render_reply(
-                            "done_brief",
-                            utter_lang,
-                            brief_id=brief_id,
-                            target=active_prop.get("payload", {}).get("stage_target_version") or "upgrade",
-                        )
-                        if brief_id
-                        else render_reply("done_generic", utter_lang)
+                    target_ver = active_prop.get("payload", {}).get("stage_target_version")
+                    reply = await self.container.llm.generate_grounded_reply(
+                        user_text=text,
+                        language=utter_lang,
+                        facts={
+                            "outcome": "action_executed",
+                            "action_type": active_prop["action_type"],
+                            "target_version": target_ver,
+                            "action_result": action_res,
+                        },
                     )
                     scan = await enforce_dlp(reply, user_ctx, self.container.store, session_id)
                     return VoiceTurnOutput(
                         turn_id=turn_id,
                         transcript_user=text,
                         transcript_agent=scan.sanitized_text,
-                        language=language_hint,
+                        language=utter_lang,
                         action_result=action_res,
                         pcm_audio_24k=synthesize_pcm16_speech_cadence(duration_ms=320),
                         tool_latency_ms=round((time.perf_counter() - t0) * 1000.0, 2),
@@ -217,12 +247,20 @@ class MockLiveVoiceProvider:
 
                 if decision["status"] == "cancelled":
                     self._active_proposal_by_session.pop(session_id, None)
-                    reply = render_reply("cancelled", utter_lang)
+                    reply = await self.container.llm.generate_grounded_reply(
+                        user_text=text,
+                        language=utter_lang,
+                        facts={
+                            "outcome": "action_cancelled",
+                            "action_type": active_prop["action_type"],
+                        },
+                    )
+                    scan = await enforce_dlp(reply, user_ctx, self.container.store, session_id)
                     return VoiceTurnOutput(
                         turn_id=turn_id,
                         transcript_user=text,
-                        transcript_agent=reply,
-                        language=language_hint,
+                        transcript_agent=scan.sanitized_text,
+                        language=utter_lang,
                         action_result={"ok": False, "status": "cancelled"},
                         pcm_audio_24k=synthesize_pcm16_speech_cadence(duration_ms=260),
                         tool_latency_ms=round((time.perf_counter() - t0) * 1000.0, 2),
@@ -230,12 +268,20 @@ class MockLiveVoiceProvider:
                         resolved_onsite=True,
                     )
 
-                reply = render_reply("reprompt", utter_lang)
+                reply = await self.container.llm.generate_grounded_reply(
+                    user_text=text,
+                    language=utter_lang,
+                    facts={
+                        "outcome": "reprompt",
+                        "action_type": active_prop["action_type"],
+                    },
+                )
+                scan = await enforce_dlp(reply, user_ctx, self.container.store, session_id)
                 return VoiceTurnOutput(
                     turn_id=turn_id,
                     transcript_user=text,
-                    transcript_agent=reply,
-                    language=language_hint,
+                    transcript_agent=scan.sanitized_text,
+                    language=utter_lang,
                     proposal=active_prop["proposal_view"],
                     pcm_audio_24k=synthesize_pcm16_speech_cadence(duration_ms=240),
                     tool_latency_ms=round((time.perf_counter() - t0) * 1000.0, 2),
@@ -253,19 +299,29 @@ class MockLiveVoiceProvider:
         low_text = text.lower()
         if "field note" in low_text or "note save" in low_text or low_text.startswith("workaround:"):
             entities = await self.container.llm.extract_entities(text)
+            note_lang = entities.get("language") or utter_lang
             note_res = await toolkit.save_field_note(
                 product=entities["product"],
                 connector=entities["connector"],
                 auth_mode=entities.get("auth_mode"),
                 note_text=text,
             )
-            reply = render_reply("field_note_saved", entities["language"], review_id=note_res["review_id"])
+            reply = await self.container.llm.generate_grounded_reply(
+                user_text=text,
+                language=note_lang,
+                facts={
+                    "outcome": "field_note_saved",
+                    "review_id": note_res["review_id"],
+                    "product": entities["product"],
+                    "connector": entities["connector"],
+                },
+            )
             scan = await enforce_dlp(reply, user_ctx, self.container.store, session_id)
             return VoiceTurnOutput(
                 turn_id=turn_id,
                 transcript_user=text,
                 transcript_agent=scan.sanitized_text,
-                language=entities["language"],
+                language=note_lang,
                 action_result=note_res,
                 pcm_audio_24k=synthesize_pcm16_speech_cadence(duration_ms=300),
                 tool_latency_ms=round((time.perf_counter() - t0) * 1000.0, 2),
@@ -273,13 +329,16 @@ class MockLiveVoiceProvider:
                 resolved_onsite=True,
             )
 
-        # Branch 3: Compatibility & Tenant Lookup
+        # Branch 3: Compatibility & Live Repository Lookup
         entities = await self.container.llm.extract_entities(text)
         lang = entities.get("language") or utter_lang
         ambiguous = entities.get("ambiguous_products") or []
         if len(ambiguous) > 1:
-            joined = " / ".join(ambiguous)
-            reply = render_reply("ambiguous_product", lang, products=joined)
+            reply = await self.container.llm.generate_grounded_reply(
+                user_text=text,
+                language=lang,
+                facts={"outcome": "ambiguous_product", "products": ambiguous},
+            )
             scan = await enforce_dlp(reply, user_ctx, self.container.store, session_id)
             return VoiceTurnOutput(
                 turn_id=turn_id,
@@ -292,9 +351,9 @@ class MockLiveVoiceProvider:
                 resolved_onsite=False,
             )
         active_tenant_id = tenant_id
-        for cand in ("finbank", "acmebank", "metrotel", "induspay"):
-            if cand in low_text:
-                active_tenant_id = cand
+        for tid, aliases in TENANT_ALIASES.items():
+            if any(alias in low_text for alias in aliases):
+                active_tenant_id = tid
                 break
 
         cap_res = await toolkit.capability_lookup(
@@ -302,6 +361,7 @@ class MockLiveVoiceProvider:
             capability_key=entities["capability_key"],
             auth_mode=entities["auth_mode"],
             connector=entities["connector"],
+            query=text,
         )
         tenant_res = await toolkit.tenant_pack_check(active_tenant_id, entities["connector"])
         tool_calls += 2
@@ -311,11 +371,32 @@ class MockLiveVoiceProvider:
         proposal_view: dict[str, Any] | None = None
         pcm_duration_ms = 360
 
-        if cap_res["status"] == "unverified":
+        if cap_res["status"] == "repo_matched":
+            repo_scan = cap_res["repo_scan"]
+            citations = list(repo_scan.get("citations") or [])
+            if user_ctx.can_view_code_provenance:
+                for m in [*repo_scan.get("code_matches", []), *repo_scan.get("doc_matches", [])]:
+                    fl = m.get("file_line")
+                    if fl and fl not in provenance_dev:
+                        provenance_dev.append(fl)
+            reply = await self.container.llm.generate_grounded_reply(
+                user_text=text,
+                language=lang,
+                facts={
+                    "outcome": "repo_matched",
+                    "product": entities["product"],
+                    "auth_mode": entities.get("auth_mode"),
+                    "repo_scan": repo_scan,
+                    "citations": citations,
+                    "provenance_dev": provenance_dev[:3] if user_ctx.can_view_code_provenance else [],
+                },
+            )
+            resolved_onsite = True
+        elif cap_res["status"] == "unverified":
             owner_res = await toolkit.find_code_owner(entities["connector"])
             tool_calls += 1
             owner_handle = owner_res["primary_owner"]
-            readback = f"{entities['product']} ke liye {owner_handle} ko RFE file karun?"
+            readback = _format_readback("rfe", lang, product=entities["product"], owner=owner_handle)
             prop = await toolkit.propose_action(
                 action_type="create_rfe_ticket",
                 tenant_id=active_tenant_id,
@@ -340,12 +421,16 @@ class MockLiveVoiceProvider:
                     },
                     "proposal_view": prop,
                 }
-            reply = render_reply(
-                "unverified",
-                lang,
-                owner=owner_handle,
-                product=entities["product"],
-                auth=entities.get("auth_mode") or "yeh auth mode",
+            reply = await self.container.llm.generate_grounded_reply(
+                user_text=text,
+                language=lang,
+                facts={
+                    "outcome": "unverified",
+                    "owner": owner_handle,
+                    "product": entities["product"],
+                    "auth_mode": entities.get("auth_mode") or "",
+                    "repo_scan": cap_res.get("repo_scan"),
+                },
             )
             resolved_onsite = False
         else:
@@ -371,9 +456,12 @@ class MockLiveVoiceProvider:
                 installed_ver and min_supported and _compare_versions(installed_ver, min_supported) < 0
             )
             if needs_upgrade:
-                readback = (
-                    f"{tenant_name}-Staging par {entities['connector']} {req_ver} "
-                    f"stage karke brief bhej dun?"
+                readback = _format_readback(
+                    "brief",
+                    lang,
+                    tenant=tenant_name,
+                    connector=entities["connector"],
+                    target=req_ver,
                 )
                 brief_payload = {
                     "tenant_id": active_tenant_id,
@@ -406,26 +494,36 @@ class MockLiveVoiceProvider:
                         "citations": citations,
                         "proposal_view": proposal_view,
                     }
-                reply = render_reply(
-                    "needs_upgrade",
-                    lang,
-                    min_ver=min_supported,
-                    tenant=tenant_name,
-                    installed=installed_ver,
-                    connector=entities["connector"],
-                    target=req_ver,
+                reply = await self.container.llm.generate_grounded_reply(
+                    user_text=text,
+                    language=lang,
+                    facts={
+                        "outcome": "needs_upgrade",
+                        "product": entities["product"],
+                        "auth_mode": entities.get("auth_mode") or "",
+                        "min_version": min_supported,
+                        "target_version": req_ver,
+                        "tenant": tenant_name,
+                        "installed_version": installed_ver,
+                        "connector": entities["connector"],
+                        "citations": citations,
+                    },
                 )
                 resolved_onsite = True
             else:
                 pcm_duration_ms = 720  # Longer spoken explanation ideal for mid-sentence barge-in tests
-                reply = render_reply(
-                    "supported",
-                    lang,
-                    product=entities["product"],
-                    auth=entities.get("auth_mode") or "",
-                    tenant=tenant_name,
-                    version=installed_ver or req_ver,
-                    proof=", ".join(citations[:2]),
+                reply = await self.container.llm.generate_grounded_reply(
+                    user_text=text,
+                    language=lang,
+                    facts={
+                        "outcome": "supported",
+                        "product": entities["product"],
+                        "auth_mode": entities.get("auth_mode") or "",
+                        "tenant": tenant_name,
+                        "version": installed_ver or req_ver,
+                        "citations": citations[:2],
+                        "provenance_dev": provenance_dev[:1] if user_ctx.can_view_code_provenance else [],
+                    },
                 )
                 resolved_onsite = True
 
@@ -438,7 +536,7 @@ class MockLiveVoiceProvider:
             turn_id=turn_id,
             transcript_user=text,
             transcript_agent=scan.sanitized_text,
-            language=entities["language"],
+            language=lang,
             citations=citations,
             provenance_dev=provenance_dev if user_ctx.can_view_code_provenance else [],
             proposal=proposal_view,

@@ -178,33 +178,48 @@ class GitHubRepoSyncService:
             and p.suffix in {".py", ".ts", ".tsx", ".go", ".md", ".mdx"}
         )
         records: list[dict[str, Any]] = []
-        for idx, file_path in enumerate(candidates[:20], start=1):
+        for idx, file_path in enumerate(candidates[:60], start=1):
             rel = str(file_path.relative_to(target_dir)).replace("\\", "/")
             slug = re.sub(r"[^a-z0-9]+", "-", file_path.stem.lower()).strip("-") or f"mod-{idx}"
-            records.append(
+            excerpt = ""
+            with contextlib.suppress(OSError):
+                excerpt = file_path.read_text(encoding="utf-8", errors="ignore")[:1500]
+            await self.knowledge_builder.vectors.upsert_document(
+                f"repo:{repo_slug}:{rel}",
+                f"{repo_slug} {branch} {rel}\n{excerpt}",
                 {
-                    "id": f"gh-{re.sub(r'[^a-z0-9]+', '-', repo_slug.lower())}-{idx}",
-                    "product": repo_slug,
-                    "product_version": branch,
-                    "connector": f"{slug}-module",
-                    "connector_version": branch,
-                    "capability_key": "repo_code_truth",
-                    "auth_mode": "verified_source",
-                    "config_constraints_json": {"source_ext": file_path.suffix},
-                    "status": "supported",
+                    "type": "repo_source",
+                    "repo": repo_slug,
+                    "branch": branch,
+                    "file": rel,
                     "release_citation": f"{repo_slug} ({branch}) verified code sync",
-                    "code_provenance_json": {
-                        "repo": repo_slug,
-                        "file": rel,
-                        "line": 1,
-                        "symbol": file_path.stem,
-                    },
-                    "trust_score": 0.95,
-                    "review_status": "approved",
-                    "approved_by": "github-sync",
-                    "updated_at": now,
-                }
+                },
             )
+            if idx <= 20:
+                records.append(
+                    {
+                        "id": f"gh-{re.sub(r'[^a-z0-9]+', '-', repo_slug.lower())}-{idx}",
+                        "product": repo_slug,
+                        "product_version": branch,
+                        "connector": f"{slug}-module",
+                        "connector_version": branch,
+                        "capability_key": "repo_code_truth",
+                        "auth_mode": "verified_source",
+                        "config_constraints_json": {"source_ext": file_path.suffix},
+                        "status": "supported",
+                        "release_citation": f"{repo_slug} ({branch}) verified code sync",
+                        "code_provenance_json": {
+                            "repo": repo_slug,
+                            "file": rel,
+                            "line": 1,
+                            "symbol": file_path.stem,
+                        },
+                        "trust_score": 0.95,
+                        "review_status": "approved",
+                        "approved_by": "github-sync",
+                        "updated_at": now,
+                    }
+                )
         return records, len(candidates)
 
     async def sync_repo(
