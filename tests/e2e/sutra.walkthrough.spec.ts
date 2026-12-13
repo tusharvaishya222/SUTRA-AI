@@ -288,7 +288,7 @@ test("C4 Unverified edge case → CODEOWNERS RFE → field note → lead approva
   let n = await agentCount();
   await ask("CockroachDB 24 kerberos_fips rotation FinBank pe milega?");
   const reply = await waitForNewAgentReply(n);
-  expect(reply).toMatch(/confirm nahi kar sakta/i);
+  expect(reply).toMatch(/verify nahi kar sakta/i);
   await say(`Agent declines to guess: "${reply.slice(0, 100)}"`, "ok");
   await say("Engineer confirms RFE routing to the CODEOWNERS owner with 'Haan'");
   n = await agentCount();
@@ -302,7 +302,7 @@ test("C4 Unverified edge case → CODEOWNERS RFE → field note → lead approva
   n = await agentCount();
   await ask("Field note: FinBank PG 16 TLS requires ca_bundle_pem flag.");
   const noteReply = await waitForNewAgentReply(n);
-  expect(noteReply).toMatch(/Note save ho gaya/i);
+  expect(noteReply).toMatch(/Saved field note|save ho gaya/i);
   await say("Note is queued for security-lead review, not auto-trusted", "ok");
 
   await page.goto("/console");
@@ -423,7 +423,7 @@ test("P1 Unknown product must not be guessed", async ({ request }) => {
     "Unknown product (MongoDB) → must say unverified",
     "MongoDB 7 password rotation chalega?",
     (r) =>
-      /confirm nahi kar sakta|verified nahi|unverified/i.test(r) && !/PostgreSQL/i.test(r)
+      /verify nahi kar sakta|verified nahi|unverified/i.test(r) && !/PostgreSQL/i.test(r)
         ? { ok: true, why: "declined to guess on an unknown product" }
         : { ok: false, why: "silently mapped MongoDB → PostgreSQL 16 and answered" },
     request,

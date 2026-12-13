@@ -42,6 +42,44 @@ def test_two_databases_are_reported_as_ambiguous() -> None:
     assert set(e["ambiguous_products"]) == {"MySQL 8", "PostgreSQL 16"}
 
 
+@pytest.mark.parametrize(
+    "text,product",
+    [
+        ("Postgres 12 scram-sha-256 chalega?", "PostgreSQL 12"),
+        ("pg-14 rotation milega?", "PostgreSQL 14"),
+        ("Postgres twelve pe rotation chalega?", "PostgreSQL 12"),
+        ("MySQL 5.7 password rotation chalega?", "MySQL 5.7"),
+        ("Oracle 21c pdb reconcile chalega?", "Oracle 21c"),
+        ("CockroachDB 23 pe password rotation chalega kya?", "CockroachDB 23"),
+    ],
+)
+def test_other_database_version_is_kept_and_unverified(text: str, product: str) -> None:
+    # The catalog has one version per product: another named version must not be answered
+    # as the catalog's version (PG 12 is not PG 16).
+    e = ex(text)
+    assert e["product"] == product
+    assert e["unverified"] is True
+
+
+@pytest.mark.parametrize(
+    "text,product",
+    [
+        ("PG 16 md5_tls rotation chalega?", "PostgreSQL 16"),
+        ("pg16 scram chalega?", "PostgreSQL 16"),
+        ("FinBank pe Postgres sixteen, scram-sha-256 password rotation chalega kya?", "PostgreSQL 16"),
+        ("MySQL 8.0.33 caching_sha2 rotation chalega?", "MySQL 8"),
+        ("Oracle 19c PDB reconcile chalega?", "Oracle 19c"),
+        ("Cassandra 4.1 tls rotation?", "Cassandra 4"),
+        ("postgres v3.9 pe scram chalega?", "PostgreSQL 16"),
+        ("pg-connector v3.9 stage karo", "PostgreSQL 16"),
+    ],
+)
+def test_catalog_version_or_no_version_stays_verified(text: str, product: str) -> None:
+    e = ex(text)
+    assert e["product"] == product
+    assert e["unverified"] is False
+
+
 def test_pg_with_os_ssh_is_a_pg_capability_not_ambiguous() -> None:
     e = ex("PG 16 ke saath OS SSH key rotate AcmeBank pe chalta hai?")
     assert e["product"] == "PostgreSQL 16"

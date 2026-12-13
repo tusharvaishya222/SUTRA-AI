@@ -141,7 +141,10 @@ def _resolve_connector(connector: str, installed_packs: dict[str, Any]) -> str:
     if connector.strip().lower() in by_lower:
         return by_lower[connector.strip().lower()]
     found = extract_entities_deterministic(connector)
-    if not found.get("unverified") and found.get("connector"):
+    if found.get("connector") and (
+        not found.get("unverified") or found["connector"] in installed_packs
+    ):
+        # "PostgreSQL 12" still names pg-connector, even though PG 12 itself is unverified.
         return str(found["connector"])
     return connector
 
