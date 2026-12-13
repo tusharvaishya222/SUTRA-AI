@@ -196,6 +196,18 @@ Some backend tests need the `.cache/openbao-repo` checkout. Tests marked `live` 
 
 Keep deployed URLs and access keys out of the repository.
 
+## Ecosystem Extension: Sutra for Jira
+
+Sutra's 6-role RBAC, Layer 2 DLP redaction, two-phase confirmation gate, and 40-capability catalog also run natively inside Atlassian Cloud as an Atlassian Forge app (**Sutra for Jira**):
+
+- **Rovo Governance Agent & Skill:** Resolves the caller's role from server-verified Forge context, answers compatibility and caveat questions with role-scoped redaction, and requires explicit confirmation before executing write actions.
+- **Native Jira & Confluence actions:** Creates real Jira RFE issues (`create_rfe_ticket`) and publishes Confluence compatibility briefs (`send_compat_brief`), with structured audit trails stored in Forge Storage.
+- **Atlassian Rovo MCP:** Exposes six governed `sutra-mcp` tools with a consistent, audited JSON envelope.
+- **Zero-setup demo seeder & optional live voice panel:** Site admins can seed or reset the 40-capability dataset in one click from **Sutra Governance Settings**; the optional Voice panel connects to the same Sutra live voice relay with automatic fallback when offline.
+
+- **Try it on your Atlassian Cloud site:** [Install Sutra for Jira (Jira & Confluence)](https://developer.atlassian.com/console/install/e5d1d226-0b66-4740-af60-2f77a14685fc?signature=AYABeNIpGACNdxV7ihI4KLuFiU0AAAADAAdhd3Mta21zAEthcm46YXdzOmttczp1cy13ZXN0LTI6NzA5NTg3ODM1MjQzOmtleS83MDVlZDY3MC1mNTdjLTQxYjUtOWY5Yi1lM2YyZGNjMTQ2ZTcAuAECAQB4CxqLTo9l4lqXuFjNim1xJM%2Bp%2F3TVP9xHS2BrU5DRRucB1PiJywBi5rTy8pFBgZ6C%2BwAAAH4wfAYJKoZIhvcNAQcGoG8wbQIBADBoBgkqhkiG9w0BBwEwHgYJYIZIAWUDBAEuMBEEDC81q7Gw3lL%2FfJDlmAIBEIA7PXxPxeXb6zwBRiwHMIHkWpPyHHOMmoj%2FrscbqtuU3Nj%2FiHM66yr1GZt7K1g8CDzUxs%2BBzVA7hYLeeHYAB2F3cy1rbXMAS2Fybjphd3M6a21zOmV1LXdlc3QtMTo3MDk1ODc4MzUyNDM6a2V5LzQ2MzBjZTZiLTAwYzMtNGRlMi04NzdiLTYyN2UyMDYwZTVjYwC4AQICAHi9bVMAkme4qVQX1fQHo6ePw3H40A7cGfz7yrmSfBWMXgF41jNwhsP9oyZ3ExlOihhWAAAAfjB8BgkqhkiG9w0BBwagbzBtAgEAMGgGCSqGSIb3DQEHATAeBglghkgBZQMEAS4wEQQMZMRvBSRuSBXoNBfaAgEQgDsDee139muuqdM%2FsF6b1H2Sj8iPVm8ppK0Ensl1iysJQBFpTnDuplRqNWWjt1Sq1sH1hpL0Eiu0gJ%2FppQAHYXdzLWttcwBLYXJuOmF3czprbXM6dXMtZWFzdC0xOjcwOTU4NzgzNTI0MzprZXkvNmMxMjBiYTAtNGNkNS00OTg1LWI4MmUtNDBhMDQ5NTJjYzU3ALgBAgIAeDYASx0XCjkny4iLV6vz%2BKtEGSGT6kdt0QRpkn6D%2FlVEAVsxsWiSVvqlIImfBVTuET8AAAB%2BMHwGCSqGSIb3DQEHBqBvMG0CAQAwaAYJKoZIhvcNAQcBMB4GCWCGSAFlAwQBLjARBAz%2FD1GiKZOQEtUdiOICARCAOzOawl%2FvN%2Fup56AECO7H89Caz6nwSJ0jB9fMfc8IuAa5Dqd4TFpaqH%2Bbassykugeusjk%2F7FmHAfisGxIAgAAAAAMAAAQAAAAAAAAAAAAAAAAABF5BvlgKnVJQXUZYFm1wjz%2F%2F%2F%2F%2FAAAAAQAAAAAAAAAAAAAAAQAAADLBqBkJMpARDJk5AJTgXEeGwKPMPURa9naobn6ANSoMZ5eIHZ7fyxYaxi1uIDH2EcYoJHbnqU0hNn6kGHjZ8DrYv1A%3D&product=confluence&product=jira)
+- **Privacy policy:** [Sutra for Jira Privacy Policy](https://mohitshahdadpuri.github.io/sutra-for-jira/privacy.html)
+
 ## Documentation
 
 - [Architecture and design](docs/01-ARCHITECTURE-AND-DESIGN.md): diagrams, ports and adapters, schemas, access control and DLP, the confirmation state machine, the WebSocket audio protocol and tool contracts.
