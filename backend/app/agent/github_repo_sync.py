@@ -65,6 +65,19 @@ def git_subcommand(args: list[str]) -> str:
     return ""
 
 
+def _checked_out_branch(repo_dir: Path) -> str | None:
+    """Branch a clone has checked out, read from .git/HEAD (None if detached or unreadable)."""
+    try:
+        head = (repo_dir / ".git" / "HEAD").read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    prefix = "ref: refs/heads/"
+    if not head.startswith(prefix):
+        return None
+    branch = re.sub(r"[^A-Za-z0-9_./-]", "", head[len(prefix):])
+    return branch or None
+
+
 def assert_read_only_git(args: list[str]) -> None:
     sub = git_subcommand(args)
     if sub not in READ_ONLY_GIT_SUBCOMMANDS:
@@ -341,6 +354,10 @@ class GitHubRepoSyncService:
                             raise ValueError(
                                 f"Failed to clone {canonical_url}: {err2 or err}"
                             )
+
+            # The console always asks for "main"; a repo whose default branch is "master"
+            # is cloned on its default branch instead, so label records with what was read.
+            clean_branch = _checked_out_branch(target_dir) or clean_branch
 
         scanner = OpenBaoScanner(target_dir)
         synced_files = 0

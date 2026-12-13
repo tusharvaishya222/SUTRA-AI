@@ -311,6 +311,32 @@ async def test_generic_repo_sync_records_start_pending_review(tmp_path: Path) ->
     assert "pending review" in pending[0]["release_citation"]
 
 
+async def test_repo_sync_labels_records_with_the_branch_actually_cloned(tmp_path: Path) -> None:
+    """The console always asks for "main"; a master-default repo is cloned on master."""
+    db_file = tmp_path / "branch.db"
+    container = build_container(
+        settings=Settings(sutra_env="mock", database_url=str(db_file)),
+        db_path=db_file,
+        artifact_dir=tmp_path / "artifacts",
+        repo_dir=OPENBAO_DIR,
+    )
+    await container.store.initialize()
+    container.repo_sync.cache_root = tmp_path / "synced"
+    repo_dir = container.repo_sync.cache_root / "octo__hello"
+    (repo_dir / ".git").mkdir(parents=True)
+    (repo_dir / ".git" / "HEAD").write_text("ref: refs/heads/master\n")
+    (repo_dir / "README.md").write_text("# Hello\n")
+
+    status = await container.repo_sync.sync_repo(
+        repo_url="https://github.com/octo/hello", branch="main", skip_network=True
+    )
+    assert status["branch"] == "master"
+    pending = await container.store.lookup_capability(
+        product="octo/hello", capability_key="repo_code_truth", approved_only=False
+    )
+    assert pending and all("(master)" in r["release_citation"] for r in pending)
+
+
 async def _synced_acme_container(tmp_path: Path, name: str):
     db_file = tmp_path / f"{name}.db"
     container = build_container(
