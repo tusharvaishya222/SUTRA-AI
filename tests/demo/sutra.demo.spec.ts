@@ -1,5 +1,7 @@
 /**
  * Sutra demo-video runner (not part of the test suite). Target length: about 2 minutes.
+ * Scenes and lines follow docs/10-DEMO-VIDEO-2MIN-DRAFT.md (cases 1, 3, 6, 8 and 10 of the
+ * 13 Dec mic validation in docs/09-LIVE-MIC-10-CASES.md).
  *
  * Drives the hosted app in real Chrome and never waits for a key press. At each voice step
  * it shows the line to say on the phone prompter and listens for a few seconds; if the mic
@@ -331,7 +333,7 @@ async function turn(t: Turn) {
 const hasCard = async () => (await page.getByTestId("confirmation-card").count()) > 0;
 const hasRfeCard = async () => {
   const card = page.getByTestId("confirmation-card");
-  return (await card.count()) > 0 && /rfe|ticket|cockroach|code owner/i.test((await card.first().textContent()) ?? "");
+  return (await card.count()) > 0 && /rfe|ticket|request|code owner/i.test((await card.first().textContent()) ?? "");
 };
 /** A yes card left over from an earlier question is a bug: fail loudly, don't pass quietly. */
 async function expectNoStaleCard(when: string) {
@@ -361,7 +363,7 @@ async function answersSinceLastUser(): Promise<string[]> {
   });
 }
 const unverifiedWording =
-  /unverified|not verified|(?:verify|verified|confirm) nah[ií]|can(?:not|[’']t) (?:verify|confirm)|no evidence|na code hai na release note|पुष्टि नहीं/i;
+  /unverified|not verified|(?:verify|verified|confirm) nah[ií]|can(?:not|[’']t) (?:verify|confirm)|no (?:matching )?evidence|evidence (?:nahi|नहीं) mil|na code hai na release note|पुष्टि नहीं/i;
 const unsupportedWording = /\b(?:unsupported|not supported|support nahi hai|support nahi karta)\b/i;
 
 function hasAgentEngineProof() {
@@ -374,8 +376,6 @@ function hasAgentEngineProof() {
   expect(report).toMatch(/^ALL PASS\s*$/m);
   return true;
 }
-
-const hasBrief = async () => (await page.getByTestId("generated-brief-link").count()) > 0;
 
 async function setMic(on: boolean) {
   if (TYPE_ALL) return;
@@ -413,20 +413,6 @@ test.describe.configure({ mode: "serial" });
 test("Sutra demo", async ({ page: p, context }) => {
   page = p;
   const hasEngineProof = hasAgentEngineProof();
-  let liveAudioFrames = 0;
-  let audioPlaybackEndsAt = 0;
-  page.on("websocket", (socket) => {
-    if (!new URL(socket.url()).pathname.startsWith("/ws/voice/")) return;
-    socket.on("framereceived", ({ payload }) => {
-      if (Buffer.isBuffer(payload)) {
-        liveAudioFrames += 1;
-        // Live sends PCM16 at 24 kHz, sometimes faster than Chrome can play it.
-        audioPlaybackEndsAt = Math.max(Date.now(), audioPlaybackEndsAt) + payload.length / 48;
-      } else if (/"type"\s*:\s*"agent\.barge_in"/.test(payload)) {
-        audioPlaybackEndsAt = 0;
-      }
-    });
-  });
   if (!TYPE_ALL) {
     // The recording must not show the lines to say: hide the app's "Try these" script panel
     // (the phone prompter replaces it) and let the call use the full width.
@@ -449,17 +435,55 @@ test("Sutra demo", async ({ page: p, context }) => {
   }
   await startPrompter();
 
-  // Warm up before recording: load both pages once so nothing is cold on camera.
+  // Countdown on the phone only, then recording starts by itself.
+  // Scenes and lines follow docs/10-DEMO-VIDEO-2MIN-DRAFT.md: functional support-desk wording,
+  // each line as it passed on the 13 Dec mic runs (docs/09-LIVE-MIC-10-CASES.md).
+  const hook =
+    "Support engineers on bank calls need to know, on the spot, whether our PAM product works with the customer's setup. Sutra answers by voice, in Hinglish, from the product's own code and tickets.";
+  const first =
+    "FinBank ke DBA team ne Postgres 16 pe password security tight kar di hai, SCRAM wala setting on kiya hai. Kya hum ab bhi unke database passwords automatically change kar payenge?";
+  const cutIn = "Ruko, bas itna batao: FinBank abhi kis version pe hai aur unhe kaunsa chahiye?";
+  const stageIt = "Theek hai, FinBank staging pe upgrade daal do.";
+  const yes1 = "Haan, kar do.";
+  const oracle =
+    "FinBank ke Oracle mein kuch accounts ke passwords vault se match nahi kar rahe, ye unke pluggable databases pe hai. Kya hum unhe automatically wapas sync kar sakte hain?";
+  // Sutra often puts up the Oracle card in its first answer. Then the line to say is "Nahi".
+  // Never say "…stage karo" while a card is up: it counts as a yes (13 Dec typed run 3).
+  const oracleStage = "FinBank ke liye iska upgrade stage karne ka proposal do.";
+  const no3 = "Nahi, pehle customer se baat karta hoon.";
+  const influx =
+    "AcmeBank ke monitoring wale InfluxDB ke access tokens hum har mahine automatically badal sakte hain kya?";
+  const mongo =
+    "FinBank ki ek nayi team MongoDB 7 laa rahi hai. Unke database passwords bhi hum manage kar payenge?";
+  const yesRfe = "Haan, code owner ko request bhej do.";
+  const devAsk =
+    "Main core team se hoon. FinBank wala Postgres SCRAM rotation issue code mein kahan fix hua hai?";
+  const closing =
+    "Sutra runs on Gemini Live, with an ADK agent deployed on Vertex AI Agent Engine. Jira, staging and mail are mock services, so every action is safe to replay. Barge-in stops the voice in about 80 milliseconds.";
+
+  /** A line the presenter narrates with the mic off: shown on the phone, never typed. */
+  async function voiceOver(step: string, title: string, text: string, ms: number) {
+    await cue({ step, title, say: text, meaning: "Voice-over: the mic is off, Sutra doesn't hear this." });
+    note(`${step}: voice-over`);
+    await page.waitForTimeout(ms);
+  }
+  const systemSaid = async (re: RegExp) =>
+    (await systemBubbles().allTextContents().catch(() => [] as string[])).some((t) => re.test(t));
+  const done = async () => systemSaid(/Upgrade staged and brief emailed|^Done\.$/);
+  const answer = async () => (await answersSinceLastUser()).join(" ");
+
+  // Before recording: one throwaway question so the first recorded turn isn't the cold one
+  // (13 Dec mic run 4: the first tool call took 3.1 s and the cut-in came too late). It is
+  // typed on the warm-up page, which is left before recording starts.
   await page.goto("/voice");
   await waitConnected().catch(() => note("voice page slow to connect during warm-up"));
+  const warmAgents = await agentBubbles().count();
+  await typeLine("IndusPay ke paas kaunsa pg-connector hai?");
+  await waitUntil(async () => (await agentBubbles().count()) > warmAgents, REPLY_TIMEOUT_MS);
+  await letSutraTalk(4000);
   await page.goto("/");
   await expect(page.getByRole("link", { name: /Start the call/i })).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByRole("heading", {
-    name: "Ask what the product supports. Get the answer from the code.",
-  })).toBeVisible();
 
-  // Countdown on the phone only, then recording starts by itself.
-  const first = "PG 16 md5_tls rotation chalega?";
   if (PHONE_PROMPTER) {
     for (let s = 5; s > 0; s--) {
       await cue({
@@ -467,7 +491,7 @@ test("Sutra demo", async ({ page: p, context }) => {
         hint: REHEARSE ? "Practice each red cue. The runner will type your line." : (
           AUTO_RECORD ? "Headphones on. Nothing to press." : "Press Win+Alt+R now."
         ),
-        next: first,
+        next: hook,
         presenterOnly: true,
       });
       await page.waitForTimeout(1000);
@@ -479,100 +503,79 @@ test("Sutra demo", async ({ page: p, context }) => {
   t0 = Date.now();
   note("start");
 
-  // 1. Landing page
-  await cue({
-    step: "1 / 6 · The question",
-    title: "Ask what the product supports. Get the answer from the code.",
-    next: first,
-  });
-  await page.waitForTimeout(3000);
+  // Scene 1 (0:00–0:08): the hook, over the landing page.
+  await voiceOver(
+    "1 / 7 · The question",
+    "Ask what the product supports. Get the answer from the code.",
+    hook,
+    PHONE_PROMPTER ? 7000 : 1500,
+  );
   await page.getByRole("link", { name: /Start the call/i }).click();
-
-  // 2. Voice call
   await waitConnected();
-  await expect(page.getByTestId("voice-mode-badge"))
-    .toHaveText(/Gemini Live/, { timeout: 10_000 });
+  await expect(page.getByTestId("voice-mode-badge")).toHaveText(/Gemini Live/, { timeout: 10_000 });
   note(`voice mode: ${(await page.getByTestId("voice-mode-badge").textContent()) ?? ""}`);
-  await paceAt(10);
+  await paceAt(8);
   await setMic(true);
 
+  // Scene 2 (0:08–0:40), case 1: FinBank Postgres 16 with SCRAM. Cut in, stage, "Haan".
   await turn({
-    step: "2 / 6 · Ask",
-    title: "A support engineer on a FinBank call asks, in Hinglish, if rotation will work.",
+    step: "2 / 7 · Ask",
+    title: "A support engineer on a FinBank call asks, in Hinglish, if password rotation still works.",
     say: first,
-    meaning: "Will password rotation work on PostgreSQL 16 with MD5 over TLS?",
+    meaning: "FinBank turned on SCRAM on Postgres 16. Can we still rotate their passwords?",
     leaveSpeaking: true,
-    next: "Ruko—auth scram-sha-256 hai!",
+    next: cutIn,
   });
-  // Sources attach to finalized transcript bubbles. Give them a moment without
-  // waiting for the first answer to finish before cutting in.
   await expect(page.getByTestId("ttfa-badge")).toBeVisible();
-  const firstProof = page.getByTestId("proof-pill").first();
-  await waitUntil(() => firstProof.isVisible(), 1000);
-  const audioBeforeCorrection = liveAudioFrames;
-  const hasScramReadback = async () => {
-    const answer = (await answersSinceLastUser()).join(" ");
-    return liveAudioFrames > audioBeforeCorrection &&
-      /scram[-\s]sha[-\s]256/i.test(answer) && /v?3\.9/i.test(answer) &&
-      /v?3\.8|nahi\s+hai|does not have|not installed|requires|chahiye/i.test(answer) &&
-      /brief[^.?!]*(?:bhej|send)|(?:bhej|send)[^.?!]*brief/i.test(answer);
-  };
   await turn({
-    step: "2 / 6 · Interrupt",
-    title: "Cut in mid-answer and correct it.",
-    say: "Ruko—auth scram-sha-256 hai!",
-    meaning: "Stop, they actually use SCRAM-SHA-256.",
+    step: "2 / 7 · Cut in",
+    title: "Cut in mid-answer: just the versions, please.",
+    say: cutIn,
+    meaning: "Stop. Which version is FinBank on, and which do they need?",
     bargeIn: true,
-    until: async () => (await hasCard()) && (await hasScramReadback()),
+    until: async () => /v?3\.8/.test(await answer()) && /v?3\.9/.test(await answer()),
     untilMs: 15_000,
-    next: "Haan bhej do",
+    next: stageIt,
   });
-  // Gemini Live sometimes asks "stage karun?" without filing the proposal, so no card appears.
-  if (!(await hasCard())) {
-    note("no go-ahead card; asking Sutra to propose the upgrade");
-    await turn({
-      step: "2 / 6 · Ask for the upgrade",
-      title: "Ask Sutra to stage the upgrade.",
-      say: "v3.9 stage karo",
-      meaning: "Stage v3.9.",
-      until: async () => (await hasCard()) && (await hasScramReadback()),
-      untilMs: 15_000,
-      next: "Haan bhej do",
-    });
-  }
-  const scramReadback = (await answersSinceLastUser()).join(" ");
-  expect(scramReadback, "SCRAM correction was spoken before editing").toBeTruthy();
-  expect(await hasScramReadback(), `Spoken SCRAM correction and brief offer: ${scramReadback}`).toBe(true);
-  const finishedScramPlayback = await waitUntil(async () => Date.now() >= audioPlaybackEndsAt, 10_000);
-  expect(finishedScramPlayback, "The SCRAM readback has time to play before editing").toBe(true);
-  note(`SCRAM readback: ${scramReadback}`);
+  const versions = await answer();
+  expect.soft(versions, "FinBank's installed and required versions").toMatch(/v?3\.8[\s\S]*v?3\.9|v?3\.9[\s\S]*v?3\.8/);
   const stopMetric = page.getByTestId("barge-in-badge");
-  await expect.soft(stopMetric).toBeVisible();
-  if (await stopMetric.isVisible()) {
+  if (await stopMetric.isVisible().catch(() => false)) {
     const stopped = (await stopMetric.textContent())?.trim() ?? "";
     note(stopped);
-    await stopMetric.scrollIntoViewIfNeeded();
-    await cue({
-      step: "2 / 6 · Barge-in",
-      title: `${stopped}. SCRAM needs v3.9, and FinBank runs v3.8.`,
-      next: "Haan bhej do",
-    });
-    await page.waitForTimeout(1400);
+    await cue({ step: "2 / 7 · Barge-in", title: `${stopped}. FinBank runs v3.8; SCRAM needs v3.9.`, next: stageIt });
+    await page.waitForTimeout(1200);
   }
-  await expect.soft(firstProof).toContainText(/release manifest/i);
-  await expect(firstProof.getByTestId("dev-provenance")).toHaveCount(0);
   await expect.soft(page.getByTestId("proof-pill").last()).toContainText("PAM-4821");
+  await turn({
+    step: "2 / 7 · Stage it",
+    title: "Ask for the upgrade on FinBank's staging.",
+    say: stageIt,
+    meaning: "OK, put the upgrade on FinBank's staging.",
+    until: hasCard,
+    untilMs: 20_000,
+    next: yes1,
+  });
+  if (!(await hasCard())) {
+    note("no go-ahead card; asking once more in plain words");
+    await turn({
+      step: "2 / 7 · Stage it",
+      title: "Ask for the upgrade on FinBank's staging.",
+      say: "v3.9 FinBank staging pe stage karo.",
+      meaning: "Stage v3.9 on FinBank's staging.",
+      until: hasCard,
+      untilMs: 20_000,
+      next: yes1,
+    });
+  }
   await page.getByTestId("confirmation-card").scrollIntoViewIfNeeded().catch(() => {});
-  await expect.soft(page.getByTestId("brief-edit"), "Editable upgrade brief").toBeVisible();
-
-  // 3. Check and edit the client brief before anyone says yes.
+  // The client brief is English (the engineer edits and emails it); show one edit.
   if ((await page.getByTestId("brief-edit").count()) > 0) {
     await cue({
-      step: "3 / 6 · Check before sending",
-      title: "SCRAM needs v3.9 and FinBank runs v3.8. The card shows the email before it's sent.",
-      next: "Haan bhej do",
+      step: "2 / 7 · Check before sending",
+      title: "The card shows the English client brief before anything is sent. The engineer can edit it.",
+      next: yes1,
     });
-    await page.waitForTimeout(1500);
     await page.getByTestId("brief-edit").click();
     const lastPoint = page.locator('[data-testid^="brief-point-"]').last();
     await expect(lastPoint).toBeVisible({ timeout: 10_000 });
@@ -581,175 +584,196 @@ test("Sutra demo", async ({ page: p, context }) => {
     await lastPoint.pressSequentially(" Cutover planned for Friday.", { delay: 25 });
     await page.getByTestId("brief-save").click();
     const saved = await waitUntil(
-      async () =>
-        (await page.getByTestId("brief-points").count()) > 0 &&
-        /Friday/.test((await page.getByTestId("brief-points").textContent()) ?? ""),
+      async () => /Friday/.test((await page.getByTestId("brief-points").textContent().catch(() => "")) ?? ""),
       10_000,
     );
     note(`brief edit ${saved ? "saved" : "NOT saved"}`);
     expect.soft(saved, "The brief includes the saved edit").toBe(true);
     await letSutraTalk(4000);
   }
-
-  await paceAt(45);
   await turn({
-    step: "3 / 6 · Approve by voice",
-    title: "Nothing happens until the engineer says yes.",
-    say: "Haan bhej do",
-    meaning: "Yes, send it.",
-    until: hasBrief,
+    step: "2 / 7 · Approve by voice",
+    title: "Nothing runs until the engineer says yes.",
+    say: yes1,
+    meaning: "Yes, do it.",
+    until: done,
     untilMs: 15_000,
-    next: "CockroachDB 24 kerberos_fips rotation FinBank pe milega?",
+    next: oracle,
   });
-  // If Sutra only now filed the proposal, it reads it back and needs a second yes.
-  if (!(await hasBrief()) && (await hasCard())) {
+  if (!(await done()) && (await hasCard())) {
     note("Sutra read the action back; confirming again");
     await turn({
-      step: "3 / 6 · Confirm",
+      step: "2 / 7 · Confirm",
       title: "Sutra read the action back. Confirm it.",
-      say: "Haan bhej do",
-      meaning: "Yes, send it.",
-      until: hasBrief,
+      say: yes1,
+      meaning: "Yes, do it.",
+      until: done,
       untilMs: 15_000,
-      next: "CockroachDB 24 kerberos_fips rotation FinBank pe milega?",
+      next: oracle,
     });
   }
-  const briefLink = page.getByTestId("generated-brief-link");
-  await expect.soft(briefLink, "Approval generates a brief link").toBeVisible();
-  if (await briefLink.count()) {
-    await setMic(false);
-    await briefLink.scrollIntoViewIfNeeded().catch(() => {});
-    const callPage = page;
-    const briefHref = await briefLink.getAttribute("href");
-    if (!briefHref?.match(/^\/briefs\/?\?id=/)) throw new Error("Expected a relative client brief link");
-    const briefPage = await context.newPage();
-    try {
-      page = briefPage;
-      await page.goto(new URL(briefHref, callPage.url()).href);
-      await page.bringToFront();
-      await expect(page).toHaveURL(/\/briefs\/?\?id=[^&]+/);
-      const brief = page.getByTestId("verified-brief-card");
-      await expect(brief).toContainText("No source code or internal file paths");
-      await expect(brief).not.toContainText(/internal\/builtin\/|\.go:\d+/);
-      await cue({
-        step: "3 / 6 · Customer-safe brief",
-        title: "The upgrade is staged and the client brief is ready, with customer-safe sources.",
-        tone: "ok",
-        next: "CockroachDB 24 kerberos_fips rotation FinBank pe milega?",
-      });
-      await page.waitForTimeout(2200);
-    } finally {
-      await briefPage.close();
-      page = callPage;
-      await page.bringToFront();
-    }
-    await setMic(true);
-  }
+  expect.soft(await done(), "FinBank's v3.9 upgrade is staged after the yes").toBe(true);
+  await cue({ step: "2 / 7 · Staged", title: "Staged on FinBank's staging, only after the spoken yes.", tone: "ok", next: oracle });
+  await page.waitForTimeout(1500);
 
-  // 4. Something Sutra can't verify
-  await paceAt(65);
+  // Scene 3 (0:40–0:55), case 3: Oracle pluggable databases. "Nahi" cancels.
+  await paceAt(40);
   await turn({
-    step: "4 / 6 · Unknown territory",
-    title: "Ask about something with no evidence either way.",
-    say: "CockroachDB 24 kerberos_fips rotation FinBank pe milega?",
-    meaning: "Can FinBank get Kerberos FIPS rotation on CockroachDB 24?",
-    until: async () => (await hasRfeCard()) &&
-      (await answersSinceLastUser()).some((line) => unverifiedWording.test(line)),
-    untilMs: 18_000,
+    step: "3 / 7 · Ask",
+    title: "Oracle passwords out of sync with the vault, on pluggable databases.",
+    say: oracle,
+    meaning: "Some Oracle accounts no longer match the vault (pluggable DBs). Can we re-sync them automatically?",
+    until: hasCard,
+    untilMs: 20_000,
+    next: no3,
   });
-  const unknownAnswer = (await answersSinceLastUser()).join(" ");
-  expect.soft(unknownAnswer, "The unknown capability is described as unverified").toMatch(unverifiedWording);
-  expect.soft(unknownAnswer, "Missing evidence is never presented as unsupported").not.toMatch(unsupportedWording);
-  if (!(await hasRfeCard())) {
-    note("no RFE card; asking Sutra to propose the RFE");
+  expect.soft(await answer(), "Oracle answer names v3.9").toMatch(/v?3\.9/);
+  if (!(await hasCard())) {
+    note("no Oracle card with the answer; asking for the proposal");
     await turn({
-      step: "4 / 6 · Ask for an RFE",
-      title: "Ask Sutra to raise it with the code owner.",
-      say: "Code owner ke liye RFE file karo",
-      meaning: "File a feature request for the code owner.",
-      until: hasRfeCard,
-      untilMs: 12_000,
+      step: "3 / 7 · Propose",
+      title: "Ask for an upgrade proposal.",
+      say: oracleStage,
+      meaning: "Propose staging the upgrade for FinBank.",
+      until: hasCard,
+      untilMs: 20_000,
+      next: no3,
     });
   }
-  const offeredRfe = await hasRfeCard();
-  expect.soft(offeredRfe, "The unknown connector produces an RFE proposal").toBe(true);
-  const safeReply = unverifiedWording.test(unknownAnswer) && !unsupportedWording.test(unknownAnswer);
-  await cue({
-    step: "4 / 6 · No guessing",
-    title: safeReply && offeredRfe
-      ? "Sutra couldn't verify support for this configuration and offers an RFE to the code owner."
-      : "The unverified answer or RFE offer needs another take.",
-    tone: safeReply && offeredRfe ? "ok" : "warn",
-    next: "Nahi",
-  });
-  await page.waitForTimeout(2000);
+  if (!(await hasCard())) {
+    // Safe only now: with no card pending there is nothing for this line to approve.
+    note("still no Oracle card; asking once more in plain words");
+    await turn({
+      step: "3 / 7 · Propose",
+      title: "Ask to stage the upgrade.",
+      say: "Oracle connector v3.9 FinBank staging pe stage karo.",
+      meaning: "Stage Oracle connector v3.9 on FinBank's staging.",
+      until: hasCard,
+      untilMs: 20_000,
+      next: no3,
+    });
+  }
   await turn({
-    step: "4 / 6 · Decline",
-    title: "Say no: nothing is filed.",
-    say: "Nahi",
-    meaning: "No.",
+    step: "3 / 7 · Decline",
+    title: "Say no: nothing changes.",
+    say: no3,
+    meaning: "No, I'll talk to the customer first.",
     until: async () => !(await hasCard()),
-    untilMs: 10_000,
+    untilMs: 12_000,
+    next: influx,
   });
   await expectNoStaleCard("after saying Nahi");
-  await expect(systemBubbles().getByText("Cancelled. Nothing changed.")).toBeVisible();
+  await expect.soft(systemBubbles().getByText("Cancelled. Nothing changed.")).toBeVisible();
 
-  // 5. Role ACL and real PR drift in the console.
+  // Scene 4 (0:55–1:05), case 6: a plain yes. Not every answer is an upgrade.
+  await paceAt(55);
+  await turn({
+    step: "4 / 7 · A plain yes",
+    title: "Not every answer is an upgrade.",
+    say: influx,
+    meaning: "Can we rotate AcmeBank's InfluxDB monitoring tokens every month?",
+    until: async () => /v?3\.9/.test(await answer()),
+    untilMs: 20_000,
+    next: mongo,
+  });
+  expect.soft(await answer(), "AcmeBank's InfluxDB answer is a yes on v3.9").toMatch(/v?3\.9/);
+
+  // Scene 5 (1:05–1:25), case 8: MongoDB 7. No guess; an RFE to the code owner.
+  await paceAt(65);
+  await turn({
+    step: "5 / 7 · No guessing",
+    title: "A product with no evidence either way.",
+    say: mongo,
+    meaning: "A new FinBank team is bringing MongoDB 7. Can we manage those passwords too?",
+    until: async () => (await hasRfeCard()) && unverifiedWording.test(await answer()),
+    untilMs: 25_000,
+    next: yesRfe,
+  });
+  if (!(await hasRfeCard())) {
+    note("no RFE card; asking for one");
+    await turn({
+      step: "5 / 7 · Ask for an RFE",
+      title: "Ask Sutra to raise it with the code owner.",
+      say: "Code owner ke liye request file karo.",
+      meaning: "File a request for the code owner.",
+      until: hasRfeCard,
+      untilMs: 15_000,
+      next: yesRfe,
+    });
+  }
+  const unknownAnswer = await answer();
+  expect.soft(unknownAnswer, "MongoDB 7 is described as unverified").toMatch(unverifiedWording);
+  expect.soft(unknownAnswer, "Missing evidence is never called unsupported").not.toMatch(unsupportedWording);
+  await turn({
+    step: "5 / 7 · Raise it",
+    title: "Sutra couldn't verify support, so it raises an RFE with the code owner.",
+    say: yesRfe,
+    meaning: "Yes, send the request to the code owner.",
+    until: () => systemSaid(/RFE filed/),
+    untilMs: 15_000,
+    next: devAsk,
+  });
+  if (!(await systemSaid(/RFE filed/)) && (await hasRfeCard())) {
+    note("Sutra read the RFE back; confirming again");
+    await turn({
+      step: "5 / 7 · Confirm",
+      title: "Sutra read the request back. Confirm it.",
+      say: yesRfe,
+      meaning: "Yes, send it.",
+      until: () => systemSaid(/RFE filed/),
+      untilMs: 15_000,
+      next: devAsk,
+    });
+  }
+  expect.soft(await systemSaid(/RFE filed/), "An RFE is filed in the mock Jira").toBe(true);
+
+  // Scene 6 (1:25–1:45), case 10: a core developer hears and sees file:line.
+  await paceAt(85);
   await setMic(false);
-  const said = await agentBubbles().allTextContents().catch(() => [] as string[]);
-  note(`Sutra said:\n${said.map((s) => `        - ${s.trim()}`).join("\n")}`);
-  await page.goto("/console");
-  const provenance = page.getByTestId("matrix-provenance-footer");
-  await expect(provenance).toContainText("You see release notes only");
+  await cue({ step: "6 / 7 · Role", title: "Switch to a core developer.", next: devAsk });
   await selectRole("core_dev");
-  await expect(provenance).toContainText(/internal\/builtin\/database\/postgresql\/scram\/scram\.go:\d+/);
-  await provenance.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(1500); // the role change reopens the Live session
+  await waitConnected();
+  await setMic(true);
+  await turn({
+    step: "6 / 7 · Where in the code",
+    title: "A core developer asks where the fix lives in the real OpenBao code.",
+    say: devAsk,
+    meaning: "I'm on the core team. Where in the code was FinBank's SCRAM rotation issue fixed?",
+    until: async () => (await page.getByTestId("dev-provenance").count()) > 0,
+    untilMs: 25_000,
+  });
+  const devLine = page.getByTestId("dev-provenance").last();
+  await expect.soft(devLine).toContainText(/\.go:\d+/);
+  await devLine.scrollIntoViewIfNeeded().catch(() => {});
   await cue({
-    step: "5 / 6 · Source provenance",
-    title: "Core developers can trace this capability to an exact OpenBao file and line.",
+    step: "6 / 7 · Source provenance",
+    title: "Only a developer sees file:line in openbao/openbao. The support engineer never did.",
     tone: "ok",
   });
   await page.waitForTimeout(2200);
-  await cue({
-    step: "5 / 6 · Docs that drift from the code",
-    title: "Re-checking a real merged openbao PR: #1923 added Valkey connection_url without docs.",
-  });
-  const select = page.getByTestId("real-pr-select");
-  await expect(select).toBeVisible({ timeout: 20_000 });
-  await select.scrollIntoViewIfNeeded();
-  const sha = await select.locator("option", { hasText: "#1923" }).getAttribute("value");
-  if (sha) await select.selectOption(sha);
-  await page.waitForTimeout(1200);
-  await page.getByTestId("replay-real-pr-btn").click();
-  const result = page.getByTestId("replay-result");
-  await expect(result).toBeVisible({ timeout: 30_000 });
-  await expect(result).toHaveAttribute("data-verdict", "caught");
-  note(`replay verdict: ${await result.getAttribute("data-verdict")}`);
-  await cue({
-    step: "5 / 6 · Caught",
-    title: "Sutra catches the missing Valkey documentation on this merged PR.",
-    tone: "ok",
-  });
-  await page.waitForTimeout(2500);
-  // 6. Close with actual Agent Engine smoke evidence when it was provided.
+  await setMic(false);
+
+  // Scene 7 (1:45–2:00): the close. Agent Engine evidence only when a smoke report was given.
+  await paceAt(105);
   if (hasEngineProof) {
-    await paceAt(85);
     await cue({
-      step: "6 / 6 · Vertex AI Agent Engine · 3 identity checks passed",
+      step: "7 / 7 · Vertex AI Agent Engine · 3 identity checks passed",
       title: "Tool results · Core developer: file:line · Support engineer: release citations · Unknown user: refused (403)",
       tone: "ok",
     });
     note("Agent Engine proof shown");
-    await page.waitForTimeout(4200);
-    await cue({
-      title: "Same ADK agent, same server-enforced ACLs across Gemini Live voice and Vertex AI Agent Engine.",
-      tone: "ok",
-    });
-    await page.waitForTimeout(2600);
+    await page.waitForTimeout(3000);
   } else {
     note("Agent Engine proof omitted because no smoke report was provided");
   }
-  await paceAt(105);
+  await voiceOver(
+    "7 / 7 · Built on",
+    "Gemini Live · ADK agent on Vertex AI Agent Engine · mock Jira, staging and mail",
+    closing,
+    PHONE_PROMPTER ? 11000 : 1500,
+  );
+  await paceAt(120);
   note("done");
   if (REHEARSE) {
     await cue({ title: "Rehearsal complete.", presenterOnly: true });
