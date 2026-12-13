@@ -16,9 +16,9 @@
  * Run via: powershell -File scripts/record-demo.ps1
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import http from "node:http";
-import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 const TYPE_ALL = process.env.DEMO_TYPE === "1";
 const REHEARSE = process.env.DEMO_REHEARSE === "1";
@@ -44,6 +44,26 @@ function note(line: string) {
   const secs = ((Date.now() - t0) / 1000).toFixed(0).padStart(3);
   log.push(`${secs}s ${line}`);
   console.log(`   ${secs}s ${line}`);
+}
+
+function openInDefaultBrowser(url: string) {
+  if (process.platform === "win32") {
+    try {
+      // Expand the URL after cmd parses operators so query strings stay intact.
+      const options = {
+        env: { ...process.env, DEMO_JIRA_BROWSER_URL: url },
+        stdio: "ignore" as const,
+        windowsHide: true,
+        windowsVerbatimArguments: true,
+        timeout: 5000,
+      };
+      execFileSync("cmd", ["/d", "/v:on", "/c", "start", '""', '"!DEMO_JIRA_BROWSER_URL!"'], options);
+    } catch {
+      note("Jira: could not open the default browser; continuing");
+    }
+  } else {
+    note("Jira: opening in the default browser is only supported on Windows; continuing");
+  }
 }
 
 async function paceAt(seconds: number) {
@@ -493,7 +513,8 @@ test("Sutra demo", async ({ page: p, context }) => {
       await cue({
         title: `${REHEARSE ? "Rehearsal" : "Recording"} starts in ${s}…`,
         hint: REHEARSE ? "Practice each red cue. The runner will type your line." : (
-          AUTO_RECORD ? "Headphones on. Nothing to press." : "Press Win+Alt+R now."
+          JIRA_URL ? "Start your full-screen recorder when the countdown ends."
+            : AUTO_RECORD ? "Headphones on. Nothing to press." : "Press Win+Alt+R now."
         ),
         next: hook,
         presenterOnly: true,
@@ -760,54 +781,28 @@ test("Sutra demo", async ({ page: p, context }) => {
 
   await paceAt(105);
 
-  // Optional scene 7: the real Jira extension, in its own signed-in context.
+  // Optional scene 7: the live Jira extension in the default browser.
   if (JIRA_URL) {
-    let jiraContext: BrowserContext | undefined;
     try {
-      const browser = page.context().browser();
-      if (!browser) throw new Error("No browser available for a separate Jira context");
-
-      const authState = process.env.DEMO_JIRA_AUTH_STATE;
-      const storageState = authState && existsSync(authState) ? authState : undefined;
-      if (!storageState) note("Jira: no saved sign-in state; Jira may ask for sign-in");
-      jiraContext = await browser.newContext({ storageState, viewport: null });
-      const jiraPage = await jiraContext.newPage();
       const issueKey = process.env.DEMO_JIRA_ISSUE_KEY || "SUT-8";
-      try {
-        await jiraPage.goto(`${JIRA_URL}/browse/${issueKey}`, { waitUntil: "domcontentloaded", timeout: 5000 });
-      } catch {
-        note("Jira: issue page navigation did not finish; continuing");
-      }
-      await jiraPage.bringToFront();
+      openInDefaultBrowser(`${JIRA_URL}/browse/${issueKey}`);
       const voicePath = process.env.DEMO_JIRA_VOICE_PATH;
       await voiceOver(
         step(7, "Sutra for Jira (Atlassian Forge + Rovo)"),
         "Sutra’s guardrails inside Atlassian",
         "The same six-role RBAC, DLP redaction, and confirmation gate also run natively inside Atlassian Jira and Confluence.",
         voicePath ? 10_000 : 20_000,
-        jiraPage,
+        page,
       );
 
       if (voicePath) {
-        const voiceStart = Date.now();
-        try {
-          await jiraPage.goto(`${JIRA_URL}${voicePath.startsWith("/") ? "" : "/"}${voicePath}`, {
-            waitUntil: "domcontentloaded",
-            timeout: 5000,
-          });
-        } catch {
-          note("Jira: Voice Spike navigation did not finish; continuing");
-        }
-        await cue({ step: step(7, "Live Voice inside Jira"), title: "Sutra Voice Spike" }, jiraPage);
-        await jiraPage.locator("iframe:visible").first().waitFor({ timeout: 2500 }).catch(() => {
-          note("Jira: Voice Spike iframe not visible yet; continuing");
-        });
-        await jiraPage.waitForTimeout(Math.max(0, voiceStart + 10_000 - Date.now()));
+        openInDefaultBrowser(`${JIRA_URL}${voicePath.startsWith("/") ? "" : "/"}${voicePath}`);
+        await cue({ step: step(7, "Live Voice inside Jira"), title: "Sutra Voice Spike" }, page);
+        await page.waitForTimeout(10_000);
       }
     } catch (err) {
       note(`Jira scene interrupted (${err instanceof Error ? err.name : "unknown error"}); continuing to the close`);
     } finally {
-      await jiraContext?.close().catch(() => note("Jira: could not close the browser context"));
       await page.bringToFront().catch(() => note("Jira: could not bring Sutra back to the foreground"));
     }
   }
@@ -839,7 +834,9 @@ test("Sutra demo", async ({ page: p, context }) => {
     await page.waitForTimeout(1200);
   } else if (!TYPE_ALL) {
     toggleRecording("stopped");
-    await cue({ title: "Done. Recording stopped.", hint: "The video is in Videos\\Captures.", presenterOnly: true });
+    await cue(JIRA_URL
+      ? { title: "Done. Stop your full-screen recording now.", presenterOnly: true }
+      : { title: "Done. Recording stopped.", hint: "The video is in Videos\\Captures.", presenterOnly: true });
     await page.waitForTimeout(1500);
   }
   await hideCue();
