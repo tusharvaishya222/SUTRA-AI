@@ -2,14 +2,20 @@
 
 from __future__ import annotations
 
+import argparse
 import asyncio
 import json
+import subprocess
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 from app.adapters.mock.sqlite_store import SQLiteCapabilityStore
 from app.agent.openbao_scanner import OpenBaoScanner
 from app.core.config import get_settings
+
+CAPABILITY_EXPORT_SCHEMA_VERSION = "1.0"
 
 
 def _default_repo_root() -> Path:
@@ -103,7 +109,57 @@ async def seed_database(
     }
 
 
-def main() -> None:
+def _resolve_openbao_commit(repo_dir: Path) -> str:
+    result = subprocess.run(
+        ["git", "-C", str(repo_dir), "rev-parse", "HEAD"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return result.stdout.strip()
+
+
+def export_capabilities_json(
+    path: str | Path,
+    repo_dir: Path | None = None,
+) -> dict[str, Any]:
+    """Scan OpenBao capabilities and write a versioned JSON export without touching SQLite."""
+    resolved_repo = repo_dir or (_default_repo_root() / ".cache" / "openbao-repo")
+    scanner = OpenBaoScanner(resolved_repo)
+    capabilities = scanner.build_capabilities()
+    payload: dict[str, Any] = {
+        "schema_version": CAPABILITY_EXPORT_SCHEMA_VERSION,
+        "exported_at": datetime.now(UTC).isoformat(),
+        "openbao_commit": _resolve_openbao_commit(resolved_repo),
+        "capabilities": capabilities,
+    }
+    output_path = Path(path)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path.write_text(
+        json.dumps(payload, indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+    return payload
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        description="Seed Sutra SQLite database or export OpenBao capabilities to JSON."
+    )
+    parser.add_argument(
+        "--export-json",
+        metavar="PATH",
+        help="Export scanned capabilities to JSON at PATH without touching the SQLite database.",
+    )
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> None:
+    args = _build_parser().parse_args(argv)
+    if args.export_json:
+        payload = export_capabilities_json(args.export_json)
+        print(f"Exported {len(payload['capabilities'])} capabilities to {args.export_json}")
+        return
     counts = asyncio.run(seed_database())
     print("Seeded Sutra SQLite database:", json.dumps(counts))
 
