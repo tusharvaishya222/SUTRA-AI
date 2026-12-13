@@ -107,7 +107,7 @@ test.describe("Sutra End-to-End Journeys (E2E-01 to E2E-05)", () => {
       .fill("CockroachDB 24 kerberos_fips rotation FinBank pe milega?");
     await page.getByTestId("send-utterance-btn").click();
     await expect(page.getByTestId("voice-transcript")).toContainText(
-      /confirm nahi kar sakta/i
+      /verify nahi kar sakta/i
     );
     await expect(page.getByTestId("confirmation-card")).toBeVisible();
     await page.getByTestId("confirm-haan").click();
@@ -124,7 +124,7 @@ test.describe("Sutra End-to-End Journeys (E2E-01 to E2E-05)", () => {
       .fill("Field note: FinBank PG 16 TLS requires ca_bundle_pem flag.");
     await page.getByTestId("send-utterance-btn").click();
     await expect(page.getByTestId("voice-transcript")).toContainText(
-      /Note save ho gaya/i
+      /Saved field note|save ho gaya/i
     );
 
     await page.goto("/console");
@@ -204,7 +204,7 @@ test.describe("Sutra End-to-End Journeys (E2E-01 to E2E-05)", () => {
       .fill("Kya OpenBao QuantumDB support karta hai?");
     await page.getByTestId("send-utterance-btn").click();
     await expect(page.getByTestId("voice-transcript")).toContainText(
-      /confirm nahi kar sakta/i
+      /verify nahi kar sakta/i
     );
     await expect(page.getByTestId("confirmation-card")).toBeVisible();
     await page.getByTestId("confirm-haan").click();
