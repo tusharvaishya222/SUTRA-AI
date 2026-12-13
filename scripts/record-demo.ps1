@@ -48,12 +48,32 @@
 .PARAMETER AgentEngineProof
   Path to a successful agent-engine-smoke.py report for the closing proof caption.
 
+.PARAMETER SaveJiraLogin
+  Open Chrome for Atlassian sign-in and save the session instead of running the demo.
+  Requires -JiraSiteUrl.
+
+.PARAMETER JiraSiteUrl
+  Base URL of the Atlassian site. Enables the optional Jira scene.
+
+.PARAMETER JiraIssueKey
+  Jira issue to show in the optional scene (default SUT-8).
+
+.PARAMETER JiraVoicePath
+  Optional site-relative path to the Sutra Voice Spike page.
+
+.PARAMETER JiraAuthState
+  Local Playwright sign-in state file (default .cache/jira-auth.json in the repo).
+
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File scripts/record-demo.ps1
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File scripts/record-demo.ps1 -TypeInputs -Windowed
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File scripts/record-demo.ps1 -Rehearse -Windowed
+.EXAMPLE
+  powershell -ExecutionPolicy Bypass -File scripts/record-demo.ps1 -SaveJiraLogin -JiraSiteUrl "<YOUR_JIRA_SITE_URL>"
+.EXAMPLE
+  powershell -ExecutionPolicy Bypass -File scripts/record-demo.ps1 -Rehearse -Windowed -Url "<SUTRA_LIVE_URL>" -JiraSiteUrl "<YOUR_JIRA_SITE_URL>"
 #>
 param(
   [string]$Url,
@@ -64,11 +84,72 @@ param(
   [switch]$ManualRecord,
   [int]$PrompterPort = 8765,
   [string]$Project = $env:GOOGLE_CLOUD_PROJECT,
-  [string]$AgentEngineProof
+  [string]$AgentEngineProof,
+  [switch]$SaveJiraLogin,
+  [string]$JiraSiteUrl,
+  [string]$JiraIssueKey = "SUT-8",
+  [string]$JiraVoicePath,
+  [string]$JiraAuthState
 )
 
 $ErrorActionPreference = "Stop"
 $repo = Split-Path -Parent $PSScriptRoot
+$env:DEMO_JIRA_URL = if ($JiraSiteUrl) { $JiraSiteUrl.Trim().TrimEnd("/") }
+$env:DEMO_JIRA_ISSUE_KEY = $null
+$env:DEMO_JIRA_VOICE_PATH = $null
+$env:DEMO_JIRA_AUTH_STATE = $null
+if ($env:DEMO_JIRA_URL) {
+  if (-not $JiraAuthState) { $JiraAuthState = Join-Path $repo ".cache/jira-auth.json" }
+  $JiraAuthState = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($JiraAuthState)
+  $env:DEMO_JIRA_ISSUE_KEY = $JiraIssueKey
+  $env:DEMO_JIRA_VOICE_PATH = $JiraVoicePath
+  $env:DEMO_JIRA_AUTH_STATE = $JiraAuthState
+}
+
+if ($SaveJiraLogin) {
+  if (-not $env:DEMO_JIRA_URL) { throw "Pass -JiraSiteUrl with -SaveJiraLogin." }
+  $saveLogin = @'
+const { chromium } = require('@playwright/test');
+const { mkdir } = require('node:fs/promises');
+const { dirname } = require('node:path');
+const { createInterface } = require('node:readline/promises');
+
+(async () => {
+  const browser = await chromium.launch({ channel: 'chrome', headless: false });
+  try {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    await page.goto(process.env.DEMO_JIRA_URL, { waitUntil: 'domcontentloaded' });
+    const terminal = createInterface({ input: process.stdin, output: process.stdout });
+    try {
+      await terminal.question('Sign in to Atlassian in Chrome. Once Jira is open, press Enter here to save your session. ');
+    } finally {
+      terminal.close();
+    }
+    const path = process.env.DEMO_JIRA_AUTH_STATE;
+    await mkdir(dirname(path), { recursive: true });
+    await context.storageState({ path });
+    console.log('Saved Jira sign-in state to ' + path);
+  } finally {
+    await browser.close();
+  }
+})().catch((error) => {
+  console.error('Could not save Jira sign-in state:', error.message);
+  process.exitCode = 1;
+});
+'@
+  Push-Location (Join-Path $repo "frontend")
+  try {
+    node -e $saveLogin
+    exit $LASTEXITCODE
+  } finally {
+    Pop-Location
+  }
+}
+if ($env:DEMO_JIRA_URL -and -not (Test-Path -LiteralPath $JiraAuthState -PathType Leaf)) {
+  Write-Warning "Saved Jira sign-in state is missing. Run -SaveJiraLogin with -JiraSiteUrl first. Continuing; the Jira scene may show a sign-in page."
+}
+
 if ($Rehearse) { $TypeInputs = $true }
 if ($AgentEngineProof) {
   $AgentEngineProof = (Resolve-Path -LiteralPath $AgentEngineProof).Path

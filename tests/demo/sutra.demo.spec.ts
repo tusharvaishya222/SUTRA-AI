@@ -16,9 +16,9 @@
  * Run via: powershell -File scripts/record-demo.ps1
  */
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import http from "node:http";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 
 const TYPE_ALL = process.env.DEMO_TYPE === "1";
 const REHEARSE = process.env.DEMO_REHEARSE === "1";
@@ -31,6 +31,10 @@ const TALK_CAP_MS = 6_000;
 const PROMPTER_PORT = Number(process.env.DEMO_PROMPTER_PORT ?? 8765);
 const DESKTOP_CAPTIONS = process.env.DEMO_CAPTIONS !== "0";
 const AUTO_RECORD = !TYPE_ALL && process.env.DEMO_AUTO_RECORD !== "0" && process.platform === "win32";
+
+const JIRA_URL = process.env.DEMO_JIRA_URL?.trim().replace(/\/+$/, "") ?? "";
+const TOTAL_SCENES = JIRA_URL ? 8 : 7;
+const step = (n: number, label: string) => `${n} / ${TOTAL_SCENES} · ${label}`;
 
 let page: Page;
 const log: string[] = [];
@@ -139,16 +143,16 @@ async function stopPrompter() {
   await new Promise<void>((resolve) => (prompter ? prompter.close(() => resolve()) : resolve()));
 }
 
-async function cue(c: Cue) {
+async function cue(c: Cue, target = page) {
   currentCue = c;
   sseClients.forEach((r) => r.write(`data: ${JSON.stringify(c)}\n\n`));
-  if (TYPE_ALL && !c.presenterOnly) {
-    await drawDesktop(c);
+  if (target === page && TYPE_ALL && !c.presenterOnly) {
+    await drawDesktop(c, target);
   } else if (c.presenterOnly || !DESKTOP_CAPTIONS) {
-    await hideCue();
+    await hideCue(target);
   } else {
     // The recording only ever shows viewer captions: never the lines to say.
-    await drawDesktop({ step: c.step, title: c.title, tone: c.tone === "speak" ? "info" : c.tone });
+    await drawDesktop({ step: c.step, title: c.title, tone: c.tone === "speak" ? "info" : c.tone }, target);
   }
 }
 
@@ -176,8 +180,8 @@ function toggleRecording(why: string) {
 
 // ---------- desktop bar ----------
 
-async function drawDesktop(c: Cue) {
-  await page.evaluate((c) => {
+async function drawDesktop(c: Cue, target: Page) {
+  await target.evaluate((c) => {
     let bar = document.getElementById("sutra-demo-bar");
     if (!bar) {
       bar = document.createElement("div");
@@ -231,8 +235,8 @@ async function drawDesktop(c: Cue) {
   }, c);
 }
 
-async function hideCue() {
-  await page.evaluate(() => {
+async function hideCue(target = page) {
+  await target.evaluate(() => {
     document.getElementById("sutra-demo-bar")?.remove();
     document.body.style.paddingBottom = "";
   });
@@ -462,10 +466,10 @@ test("Sutra demo", async ({ page: p, context }) => {
     "Sutra runs on Gemini Live, with an ADK agent deployed on Vertex AI Agent Engine. Jira, staging and mail are mock services, so every action is safe to replay. Barge-in stops the voice in about 80 milliseconds.";
 
   /** A line the presenter narrates with the mic off: shown on the phone, never typed. */
-  async function voiceOver(step: string, title: string, text: string, ms: number) {
-    await cue({ step, title, say: text, meaning: "Voice-over: the mic is off, Sutra doesn't hear this." });
+  async function voiceOver(step: string, title: string, text: string, ms: number, target = page) {
+    await cue({ step, title, say: text, meaning: "Voice-over: the mic is off, Sutra doesn't hear this." }, target);
     note(`${step}: voice-over`);
-    await page.waitForTimeout(ms);
+    await target.waitForTimeout(ms);
   }
   const systemSaid = async (re: RegExp) =>
     (await systemBubbles().allTextContents().catch(() => [] as string[])).some((t) => re.test(t));
@@ -505,7 +509,7 @@ test("Sutra demo", async ({ page: p, context }) => {
 
   // Scene 1 (0:00–0:08): the hook, over the landing page.
   await voiceOver(
-    "1 / 7 · The question",
+    step(1, "The question"),
     "Ask what the product supports. Get the answer from the code.",
     hook,
     PHONE_PROMPTER ? 7000 : 1500,
@@ -519,7 +523,7 @@ test("Sutra demo", async ({ page: p, context }) => {
 
   // Scene 2 (0:08–0:40), case 1: FinBank Postgres 16 with SCRAM. Cut in, stage, "Haan".
   await turn({
-    step: "2 / 7 · Ask",
+    step: step(2, "Ask"),
     title: "A support engineer on a FinBank call asks, in Hinglish, if password rotation still works.",
     say: first,
     meaning: "FinBank turned on SCRAM on Postgres 16. Can we still rotate their passwords?",
@@ -528,7 +532,7 @@ test("Sutra demo", async ({ page: p, context }) => {
   });
   await expect(page.getByTestId("ttfa-badge")).toBeVisible();
   await turn({
-    step: "2 / 7 · Cut in",
+    step: step(2, "Cut in"),
     title: "Cut in mid-answer: just the versions, please.",
     say: cutIn,
     meaning: "Stop. Which version is FinBank on, and which do they need?",
@@ -543,12 +547,12 @@ test("Sutra demo", async ({ page: p, context }) => {
   if (await stopMetric.isVisible().catch(() => false)) {
     const stopped = (await stopMetric.textContent())?.trim() ?? "";
     note(stopped);
-    await cue({ step: "2 / 7 · Barge-in", title: `${stopped}. FinBank runs v3.8; SCRAM needs v3.9.`, next: stageIt });
+    await cue({ step: step(2, "Barge-in"), title: `${stopped}. FinBank runs v3.8; SCRAM needs v3.9.`, next: stageIt });
     await page.waitForTimeout(1200);
   }
   await expect.soft(page.getByTestId("proof-pill").last()).toContainText("PAM-4821");
   await turn({
-    step: "2 / 7 · Stage it",
+    step: step(2, "Stage it"),
     title: "Ask for the upgrade on FinBank's staging.",
     say: stageIt,
     meaning: "OK, put the upgrade on FinBank's staging.",
@@ -559,7 +563,7 @@ test("Sutra demo", async ({ page: p, context }) => {
   if (!(await hasCard())) {
     note("no go-ahead card; asking once more in plain words");
     await turn({
-      step: "2 / 7 · Stage it",
+      step: step(2, "Stage it"),
       title: "Ask for the upgrade on FinBank's staging.",
       say: "v3.9 FinBank staging pe stage karo.",
       meaning: "Stage v3.9 on FinBank's staging.",
@@ -572,7 +576,7 @@ test("Sutra demo", async ({ page: p, context }) => {
   // The client brief is English (the engineer edits and emails it); show one edit.
   if ((await page.getByTestId("brief-edit").count()) > 0) {
     await cue({
-      step: "2 / 7 · Check before sending",
+      step: step(2, "Check before sending"),
       title: "The card shows the English client brief before anything is sent. The engineer can edit it.",
       next: yes1,
     });
@@ -592,7 +596,7 @@ test("Sutra demo", async ({ page: p, context }) => {
     await letSutraTalk(4000);
   }
   await turn({
-    step: "2 / 7 · Approve by voice",
+    step: step(2, "Approve by voice"),
     title: "Nothing runs until the engineer says yes.",
     say: yes1,
     meaning: "Yes, do it.",
@@ -603,7 +607,7 @@ test("Sutra demo", async ({ page: p, context }) => {
   if (!(await done()) && (await hasCard())) {
     note("Sutra read the action back; confirming again");
     await turn({
-      step: "2 / 7 · Confirm",
+      step: step(2, "Confirm"),
       title: "Sutra read the action back. Confirm it.",
       say: yes1,
       meaning: "Yes, do it.",
@@ -613,13 +617,13 @@ test("Sutra demo", async ({ page: p, context }) => {
     });
   }
   expect.soft(await done(), "FinBank's v3.9 upgrade is staged after the yes").toBe(true);
-  await cue({ step: "2 / 7 · Staged", title: "Staged on FinBank's staging, only after the spoken yes.", tone: "ok", next: oracle });
+  await cue({ step: step(2, "Staged"), title: "Staged on FinBank's staging, only after the spoken yes.", tone: "ok", next: oracle });
   await page.waitForTimeout(1500);
 
   // Scene 3 (0:40–0:55), case 3: Oracle pluggable databases. "Nahi" cancels.
   await paceAt(40);
   await turn({
-    step: "3 / 7 · Ask",
+    step: step(3, "Ask"),
     title: "Oracle passwords out of sync with the vault, on pluggable databases.",
     say: oracle,
     meaning: "Some Oracle accounts no longer match the vault (pluggable DBs). Can we re-sync them automatically?",
@@ -631,7 +635,7 @@ test("Sutra demo", async ({ page: p, context }) => {
   if (!(await hasCard())) {
     note("no Oracle card with the answer; asking for the proposal");
     await turn({
-      step: "3 / 7 · Propose",
+      step: step(3, "Propose"),
       title: "Ask for an upgrade proposal.",
       say: oracleStage,
       meaning: "Propose staging the upgrade for FinBank.",
@@ -644,7 +648,7 @@ test("Sutra demo", async ({ page: p, context }) => {
     // Safe only now: with no card pending there is nothing for this line to approve.
     note("still no Oracle card; asking once more in plain words");
     await turn({
-      step: "3 / 7 · Propose",
+      step: step(3, "Propose"),
       title: "Ask to stage the upgrade.",
       say: "Oracle connector v3.9 FinBank staging pe stage karo.",
       meaning: "Stage Oracle connector v3.9 on FinBank's staging.",
@@ -654,7 +658,7 @@ test("Sutra demo", async ({ page: p, context }) => {
     });
   }
   await turn({
-    step: "3 / 7 · Decline",
+    step: step(3, "Decline"),
     title: "Say no: nothing changes.",
     say: no3,
     meaning: "No, I'll talk to the customer first.",
@@ -668,7 +672,7 @@ test("Sutra demo", async ({ page: p, context }) => {
   // Scene 4 (0:55–1:05), case 6: a plain yes. Not every answer is an upgrade.
   await paceAt(55);
   await turn({
-    step: "4 / 7 · A plain yes",
+    step: step(4, "A plain yes"),
     title: "Not every answer is an upgrade.",
     say: influx,
     meaning: "Can we rotate AcmeBank's InfluxDB monitoring tokens every month?",
@@ -681,7 +685,7 @@ test("Sutra demo", async ({ page: p, context }) => {
   // Scene 5 (1:05–1:25), case 8: MongoDB 7. No guess; an RFE to the code owner.
   await paceAt(65);
   await turn({
-    step: "5 / 7 · No guessing",
+    step: step(5, "No guessing"),
     title: "A product with no evidence either way.",
     say: mongo,
     meaning: "A new FinBank team is bringing MongoDB 7. Can we manage those passwords too?",
@@ -692,7 +696,7 @@ test("Sutra demo", async ({ page: p, context }) => {
   if (!(await hasRfeCard())) {
     note("no RFE card; asking for one");
     await turn({
-      step: "5 / 7 · Ask for an RFE",
+      step: step(5, "Ask for an RFE"),
       title: "Ask Sutra to raise it with the code owner.",
       say: "Code owner ke liye request file karo.",
       meaning: "File a request for the code owner.",
@@ -705,7 +709,7 @@ test("Sutra demo", async ({ page: p, context }) => {
   expect.soft(unknownAnswer, "MongoDB 7 is described as unverified").toMatch(unverifiedWording);
   expect.soft(unknownAnswer, "Missing evidence is never called unsupported").not.toMatch(unsupportedWording);
   await turn({
-    step: "5 / 7 · Raise it",
+    step: step(5, "Raise it"),
     title: "Sutra couldn't verify support, so it raises an RFE with the code owner.",
     say: yesRfe,
     meaning: "Yes, send the request to the code owner.",
@@ -716,7 +720,7 @@ test("Sutra demo", async ({ page: p, context }) => {
   if (!(await systemSaid(/RFE filed/)) && (await hasRfeCard())) {
     note("Sutra read the RFE back; confirming again");
     await turn({
-      step: "5 / 7 · Confirm",
+      step: step(5, "Confirm"),
       title: "Sutra read the request back. Confirm it.",
       say: yesRfe,
       meaning: "Yes, send it.",
@@ -730,13 +734,13 @@ test("Sutra demo", async ({ page: p, context }) => {
   // Scene 6 (1:25–1:45), case 10: a core developer hears and sees file:line.
   await paceAt(85);
   await setMic(false);
-  await cue({ step: "6 / 7 · Role", title: "Switch to a core developer.", next: devAsk });
+  await cue({ step: step(6, "Role"), title: "Switch to a core developer.", next: devAsk });
   await selectRole("core_dev");
   await page.waitForTimeout(1500); // the role change reopens the Live session
   await waitConnected();
   await setMic(true);
   await turn({
-    step: "6 / 7 · Where in the code",
+    step: step(6, "Where in the code"),
     title: "A core developer asks where the fix lives in the real OpenBao code.",
     say: devAsk,
     meaning: "I'm on the core team. Where in the code was FinBank's SCRAM rotation issue fixed?",
@@ -747,18 +751,71 @@ test("Sutra demo", async ({ page: p, context }) => {
   await expect.soft(devLine).toContainText(/\.go:\d+/);
   await devLine.scrollIntoViewIfNeeded().catch(() => {});
   await cue({
-    step: "6 / 7 · Source provenance",
+    step: step(6, "Source provenance"),
     title: "Only a developer sees file:line in openbao/openbao. The support engineer never did.",
     tone: "ok",
   });
   await page.waitForTimeout(2200);
   await setMic(false);
 
-  // Scene 7 (1:45–2:00): the close. Agent Engine evidence only when a smoke report was given.
   await paceAt(105);
+
+  // Optional scene 7: the real Jira extension, in its own signed-in context.
+  if (JIRA_URL) {
+    let jiraContext: BrowserContext | undefined;
+    try {
+      const browser = page.context().browser();
+      if (!browser) throw new Error("No browser available for a separate Jira context");
+
+      const authState = process.env.DEMO_JIRA_AUTH_STATE;
+      const storageState = authState && existsSync(authState) ? authState : undefined;
+      if (!storageState) note("Jira: no saved sign-in state; Jira may ask for sign-in");
+      jiraContext = await browser.newContext({ storageState, viewport: null });
+      const jiraPage = await jiraContext.newPage();
+      const issueKey = process.env.DEMO_JIRA_ISSUE_KEY || "SUT-8";
+      try {
+        await jiraPage.goto(`${JIRA_URL}/browse/${issueKey}`, { waitUntil: "domcontentloaded", timeout: 5000 });
+      } catch {
+        note("Jira: issue page navigation did not finish; continuing");
+      }
+      await jiraPage.bringToFront();
+      const voicePath = process.env.DEMO_JIRA_VOICE_PATH;
+      await voiceOver(
+        step(7, "Sutra for Jira (Atlassian Forge + Rovo)"),
+        "Sutra’s guardrails inside Atlassian",
+        "The same six-role RBAC, DLP redaction, and confirmation gate also run natively inside Atlassian Jira and Confluence.",
+        voicePath ? 10_000 : 20_000,
+        jiraPage,
+      );
+
+      if (voicePath) {
+        const voiceStart = Date.now();
+        try {
+          await jiraPage.goto(`${JIRA_URL}${voicePath.startsWith("/") ? "" : "/"}${voicePath}`, {
+            waitUntil: "domcontentloaded",
+            timeout: 5000,
+          });
+        } catch {
+          note("Jira: Voice Spike navigation did not finish; continuing");
+        }
+        await cue({ step: step(7, "Live Voice inside Jira"), title: "Sutra Voice Spike" }, jiraPage);
+        await jiraPage.locator("iframe:visible").first().waitFor({ timeout: 2500 }).catch(() => {
+          note("Jira: Voice Spike iframe not visible yet; continuing");
+        });
+        await jiraPage.waitForTimeout(Math.max(0, voiceStart + 10_000 - Date.now()));
+      }
+    } catch (err) {
+      note(`Jira scene interrupted (${err instanceof Error ? err.name : "unknown error"}); continuing to the close`);
+    } finally {
+      await jiraContext?.close().catch(() => note("Jira: could not close the browser context"));
+      await page.bringToFront().catch(() => note("Jira: could not bring Sutra back to the foreground"));
+    }
+  }
+
+  // Closing scene. Agent Engine evidence only when a smoke report was given.
   if (hasEngineProof) {
     await cue({
-      step: "7 / 7 · Vertex AI Agent Engine · 3 identity checks passed",
+      step: step(TOTAL_SCENES, "Vertex AI Agent Engine · 3 identity checks passed"),
       title: "Tool results · Core developer: file:line · Support engineer: release citations · Unknown user: refused (403)",
       tone: "ok",
     });
@@ -768,8 +825,10 @@ test("Sutra demo", async ({ page: p, context }) => {
     note("Agent Engine proof omitted because no smoke report was provided");
   }
   await voiceOver(
-    "7 / 7 · Built on",
-    "Gemini Live · ADK agent on Vertex AI Agent Engine · mock Jira, staging and mail",
+    step(TOTAL_SCENES, "Built on"),
+    JIRA_URL
+      ? "Gemini Live · ADK agent on Vertex AI Agent Engine · native Atlassian Forge extension"
+      : "Gemini Live · ADK agent on Vertex AI Agent Engine · mock Jira, staging and mail",
     closing,
     PHONE_PROMPTER ? 11000 : 1500,
   );
