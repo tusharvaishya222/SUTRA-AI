@@ -1,121 +1,206 @@
-# Sutra — Code Truth & Live Ops, Speaking Your Team's Language
+# Sutra
 
-**Hackathon Track:** Build with Google Gemini (YourStory × Google Cloud × Hack2Skill)  
-**Problem Statement:** PS 01 – Voice-Powered Enterprise Knowledge & Decision Agent  
-**Team:** Solution Explorers (Team Lead: Mohit Shahdadpuri)
+**A voice agent that answers product compatibility questions from the code itself, in Hinglish, Hindi or English.**
 
----
+Support engineers, field engineers and solution engineers are often asked on live calls whether a product works with a customer's setup. Public docs lag behind releases and miss edge cases, so the answer usually needs a core developer. Sutra gives these engineers a hands-free voice agent that checks the product's source code, known caveats and the customer's installed versions, and answers with citations that match the caller's role. It can also stage an upgrade, email a compatibility brief or file a feature request, but only after the caller confirms out loud.
 
-## Current Status (12 Dec 2026)
+## Features
 
-**Submission:** *Gemini Live and an ADK agent on Vertex AI Agent Engine, hosted on Google Cloud, with mocked enterprise actions* (first deadline **6 Dec 2026, 11:59 p.m. IST**; the submission reopened on **12 Dec 2026**).
+- **Answers from code, not docs.** Sutra builds a `feature × version × config × capability` graph from a product repository (manifests, connector code, in-repo docs and `CODEOWNERS`) and checks it against Jira caveats and the customer tenant's installed packs before it answers.
+- **Speaks the caller's language.** Real-time voice over Gemini Live, with replies in Hinglish (Latin script), Hindi or English. Callers can cut in mid-answer (barge-in), and the agent stops and listens.
+- **Role-safe citations.** Support and field roles hear release and ticket citations only (for example `pg-connector v3.9 · Jira PAM-4821`). Core developers also get `file:line` provenance. Tool output is filtered before it reaches the model, and a DLP scanner checks text and speech on the way out.
+- **Spoken confirmation gate.** Actions that change anything (staging a pack, sending a client brief, filing an RFE) are first proposed and read back. They run only when the caller says yes ("Haan") to that exact proposal, within a short time window. "Nahi" cancels, and direct calls are refused.
+- **Honest when it can't verify.** If the code, graph and caveats don't support an answer, Sutra says so and offers to file an RFE with the right code owner instead of guessing.
+- **Drift detection on PR merges.** GitHub PR webhooks are compared against in-repo docs to flag where docs and code disagree. Drift alerts and repository syncs appear in a governance console for review.
+- **Governance console.** Security leads review synced repositories, approve or reject new capability records, and fix or ignore drift alerts. Every action is role-checked.
 
-| Milestone | Status |
+## How it works
+
+```
+Browser (Next.js PWA)                     Backend (FastAPI)                       Enterprise systems
+  /voice   mic + playback  ── PCM16 WS ──▶  Voice gateway ──▶ Gemini Live (ADK)    Jira / ServiceNow
+  /console governance UI   ── REST ──────▶  Console & webhook APIs                 Tenant CRM
+  /briefs  sent briefs                      Sutra Decision Agent (8 tools)  ──────▶ Staging portal
+                                            ACL projection · DLP · confirm gate    Mailer / Slack
+                                            Capability graph (SQLite)
+                                            Repo scanner ◀── product repo (sparse checkout)
+```
+
+The Decision Agent is built with the Google Agent Development Kit (ADK) and uses eight tools: `capability_lookup`, `tenant_pack_check`, `search_knowledge`, `scan_repo`, `propose_action`, `execute_confirmed_action`, `find_code_owner` and `save_field_note`. The three mutating actions are reachable only through `propose_action` followed by a spoken confirmation and `execute_confirmed_action`.
+
+The same agent can also run on Vertex AI Agent Engine. There it calls the backend's `/api/agent-tools/*` endpoints with a shared key, and the backend maps each user to a role from its own directory before applying the same access rules.
+
+The reference product is [`openbao/openbao`](https://github.com/openbao/openbao) (MPL-2.0), an open-source secrets and credential rotation engine. Sutra reads its PostgreSQL, MySQL, Cassandra, Valkey, InfluxDB and SSH connector code and docs. Any other public repository can be synced from the console.
+
+### Real and mocked integrations
+
+| System | In this repository |
 | :--- | :--- |
-| **M1** Offline hardening: hybrid mode, server-issued sessions, bounded Live sessions, playback path | ✅ Done |
-| **M2** Gemini Live (`gemini-3.8-live`, Vertex AI `us-central1`) smoke tests + real-mic FinBank rehearsal | ✅ Done |
-| **M3** Cloud Run hosting (`sutra-live`, one HTTPS/WSS reviewer link) | ✅ Done |
-| **M4** Budget/billing verification | ✅ Done (budget alerts at 25/50/75%; spend covered by credits) |
-| **Agent Engine** Sutra Decision Agent (ADK) deployed to Vertex AI Agent Engine | ✅ Done (role check passes for 3 identities) |
-| **Gemini Enterprise** app registration | ❌ **Status quo: not registered.** No Gemini Enterprise app on the project, so no Gemini Enterprise chat UI or SSO |
-| Demo recording (1–2 min) | ⏳ Pending |
-| Hackathon submission | ⏳ Pending |
+| Product source code and GitHub PRs | Real: sparse checkout of `openbao/openbao`, plus GitHub PR webhooks |
+| Google Cloud | Real when configured: Gemini Live on Vertex AI, Vertex AI Agent Engine, Cloud Run, Secret Manager, Cloud Build, Artifact Registry |
+| Jira / ServiceNow caveats and RFEs | Mocked in `mock-services`. Ticket citations from these fixtures are labelled "(mock)" |
+| Slack threads and alerts | Mocked in `mock-services` |
+| Tenant CRM and entitlements | Mocked in `mock-services` (four sample tenants) |
+| Release and staging portal | Mocked in `mock-services`, records confirmed `stage_pack` actions |
+| Brief mailer | Mocked in `mock-services`. Sent briefs are viewable at `/briefs?id=<BRIEF_ID>` |
+| Gemini Enterprise | Not connected. The Agent Engine agent and the role directory (`GEMINI_ENTERPRISE_ROLE_MAP`) can be used by a Gemini Enterprise app, but no app is registered |
 
-Measured in the M2 rehearsal: median **1.7 s** to first audio, barge-in flush **~80 ms**, *"Haan"* staged exactly one mocked pack, *"Nahi"* blocked execution. A 7-case check across 5 products and 4 tenants passed **7/7** on Gemini Live (6 Dec); an 8th case for the honest "can't verify, file an RFE?" answer was added on 12 Dec and has not been run live yet. Details, evidence and the pending checklists are in [docs/06-GEMINI-LIVE-STATUS-M1-M2.md](docs/06-GEMINI-LIVE-STATUS-M1-M2.md); how to test everything is in [docs/07-TESTING-GUIDE.md](docs/07-TESTING-GUIDE.md).
+Text extraction and drift classification use deterministic local rules by default (`TEXT_LLM_PROVIDER=local`). Set `TEXT_LLM_PROVIDER=vertex` to use Gemini models instead.
 
-**Agent Engine (6 Dec):** the same ADK Decision Agent runs on Vertex AI Agent Engine (`us-central1`, chat model `gemini-3.5-flash`). Its 7 tools call the Cloud Run backend (`POST /api/agent-tools/*`) with a key from Secret Manager. The backend maps the platform's user id to a role from its own directory and applies the same ACL projection, DLP and confirmation gate as the voice path. `infra/scripts/agent-engine-smoke.py` asks one question as three users: the core developer gets `file:line` provenance, the support engineer gets the same verdict without it, and an unknown user is refused.
+## Tech stack
 
-The phase plan below is the original design. What actually runs is in the table under *Real vs. Permanent Mock Integration Boundaries*.
+- **Backend:** Python 3.12, FastAPI, Uvicorn, WebSockets, Pydantic, aiosqlite, Google ADK, Google GenAI SDK, NumPy (audio DSP). Managed with `uv`.
+- **Frontend:** Next.js 15, React 19, TypeScript, Tailwind CSS 4, lucide-react. Managed with `pnpm`.
+- **Mock enterprise services:** a separate FastAPI app (`mock-services/`).
+- **AI:** Gemini Live native audio through ADK on Vertex AI; optional Gemini text models for extraction and drift.
+- **Data:** SQLite capability graph, seeded from the synced repository and JSON fixtures.
+- **Testing:** pytest, Ruff, Vitest, Testing Library, Playwright.
+- **Deployment:** Docker, Cloud Build, Cloud Run, Vertex AI Agent Engine, Secret Manager.
 
----
+## Repository layout
 
-## What Sutra Solves
-
-Public product documentation lags behind releases and omits critical edge cases. When support, field engineers, or SEs are on live customer calls or in noisy server rooms, they cannot read proprietary repositories or stitch together Jira caveats and tenant state—so they escalate to core developers, stalling fixes, PoCs, and cutovers.
-
-**Sutra** turns a company's product codebase, manifests, Jira caveats, and live tenant deployment state into a **hands-free, vernacular (Hinglish / Hindi / English) voice decision agent** with role-safe citations and confirmation-gated on-the-spot actions:
-
-1. **Zero-Doc Code Truth:** Extracts a deterministic `feature × version × config × capability` matrix directly from repos, manifests, Jira, and Slack, and re-syncs automatically on every PR merge.
-2. **Multi-Source, Drift-Aware Synthesis:** Fuses capability graph truth, active Jira caveats, and client tenant state (e.g., PostgreSQL 16 + `scram-sha-256` + Jira `PAM-4821` + FinBank `v3.8`).
-3. **Strict Role-Safe Provenance (Zero Raw Code Leak):** Support and field engineers receive release manifest citations (`pg-connector v3.9 · Jira PAM-4821`); authorized core developers receive `file:line` provenance (`internal/builtin/database/postgresql/scram/scram.go:41` and `internal/builtin/database/postgresql/postgresql.go:131`).
-4. **Spoken Read-Back Action Gate:** Never mutates external systems without an explicit spoken confirmation (`"Haan"`) matching a server-side `pending_actions` proposal before staging packs, emailing verified compatibility briefs, or routing CODEOWNERS RFEs.
-
----
-
-## Target Open-Source Codebase & Integration Scope
-
-Sutra syncs real source code, documentation, `CODEOWNERS`, and release tags from **`openbao/openbao`** ([github.com/openbao/openbao](https://github.com/openbao/openbao), MPL-2.0 — Linux Foundation open-source PAM / secrets & database credential rotation engine, with optional companion `openbao/openbao-plugins`):
-
-- **Real PostgreSQL & SCRAM Rotation Code:** `internal/builtin/database/postgresql/postgresql.go` and `internal/builtin/database/postgresql/scram/scram.go` (actual `password_authentication="scram-sha-256"` client-side hashing & rotation logic).
-- **Additional Real Connectors:** `internal/builtin/database/mysql/`, `internal/builtin/database/cassandra/`, `internal/builtin/database/valkey/`, `internal/builtin/database/influxdb/`, and `internal/builtin/logical/ssh/` (SSH OTP & key/certificate rotation).
-- **Real In-Repo Docs for Authentic Drift Detection:** `website/content/docs/secrets/databases/` and `website/content/docs/secrets/ssh/` (MDX documentation compared directly against Go plugin behavior).
-- **Real Governance Files:** Root `CODEOWNERS` and `openbao/openbao` release tags (`openbao/openbao/releases`).
-- **Sync Mechanism:** Shallow sparse checkout into `.cache/openbao-repo/` (gitignored) via `scripts/sync-openbao.ps1`, plus live GitHub fork/PR webhook support for PR-merge drift demos.
-
-### Real vs. Permanent Mock Integration Boundaries
-
-| Integration / System | Prototype & Hackathon Status | Implementation Details |
-| :--- | :---: | :--- |
-| **`openbao/openbao` Codebase & GitHub PRs** | **Real** | Local sparse checkout + GitHub repo/fork PR webhook events. |
-| **Google Cloud Platform** | **Real** | Gemini Live (`gemini-3.8-live`) via ADK on Vertex AI, Vertex AI Agent Engine (ADK Decision Agent, `gemini-3.5-flash`), Cloud Run, Secret Manager, Cloud Build, Artifact Registry. **Not used:** Cloud SQL, BigQuery, Gemini embeddings; text extraction and drift run on deterministic local rules (`TEXT_LLM_PROVIDER=local`). |
-| **Gemini Enterprise** | **Status quo: not registered** | The Agent Engine agent and the backend's user-to-role directory (`GEMINI_ENTERPRISE_ROLE_MAP`) are ready for a Gemini Enterprise app, but no app exists on the project, so there is no Gemini Enterprise chat surface or SSO yet. |
-| **Jira / ServiceNow (Caveats & RFEs)** | **Permanent Mock** | Synthesized `PAM-4821` & connector caveats anchored to real `openbao/openbao` flags, served via `mock-services`. |
-| **Slack Threads & Alerts** | **Permanent Mock** | Synthesized engineering threads & webhook alert viewer in `mock-services`. |
-| **CRM & Tenant Entitlements DB** | **Permanent Mock** | Synthesized tenant deployments (e.g., `FinBank` running older OpenBao `postgresql` plugin release) in `mock-services`. |
-| **Release & Staging Portal** | **Permanent Mock** | Stateful staging endpoint in `mock-services` recording confirmed `stage_pack` deployments. |
-| **Brief Mailer** | **Permanent Mock** | Outbound briefs are captured by `mock-services` and viewable at `/briefs?id=<BRIEF_ID>`. |
-
----
-
-## Execution Strategy: Mock-First → Hybrid → GCP & Gemini Enterprise
-
-> Gemini Enterprise is part of the original plan only. **Status quo (12 Dec 2026): not registered**; the phases that actually ran end at Cloud Run + Vertex AI Agent Engine (phase 3 below).
-
-To maximize velocity and protect the **\$100 Google Cloud credit pool**, development is strictly phased:
-
-1. **Phase 1 — Local Mock Mode (`SUTRA_ENV=mock`, \$0.00 Cloud Spend):** Build and test 100% of the architecture locally using Hexagonal Ports & Adapters—FastAPI WebSocket Voice Gateway, Google ADK Decision Agent, deterministic Capability Graph (SQLite), Mock LLM / Mock Voice PCM simulator, Mock Enterprise Action APIs (Staging Portal, Jira, Tenant CRM, Mailer/Slack), Next.js PWA Voice UI, and Sutra Governance Console.
-2. **Phase 2 — Hybrid Validation (`SUTRA_ENV=hybrid`, ~\$5–\$10 Spend):** Keep local apps, the database and mock enterprise APIs, and enable **Vertex AI / Gemini Live (`gemini-3.8-live`)**. Opt in to Vertex with `TEXT_LLM_PROVIDER=vertex` to use the configured code and fast models (`GEMINI_CODE_MODEL` and `GEMINI_FAST_MODEL`).
-3. **Phase 3 — Cloud Run + Agent Engine (`SUTRA_ENV=hybrid`/`gcp`):** Hosted single-origin **Cloud Run** (`sutra-live`) + **Vertex AI Agent Engine** deployment (`deploy-agent-engine.py`, using `gemini-3.5-flash`), with **Secret Manager**, **Cloud Build**, and **Artifact Registry**.
-
----
-
-## Planning Documentation Suite
-
-| Document | Purpose |
+| Path | Contents |
 | :--- | :--- |
-| [01-ARCHITECTURE-AND-DESIGN.md](docs/01-ARCHITECTURE-AND-DESIGN.md) | System architecture, Mermaid diagrams, Hexagonal ports/adapters, SQL schemas, RBAC/ACL & DLP design, two-phase confirmation state machine, WebSocket PCM protocol, and all ADK tool contracts. |
-| [02-MOCK-FIRST-DEV-PLAN.md](docs/02-MOCK-FIRST-DEV-PLAN.md) | Monorepo structure, `openbao/openbao` sparse-sync & synthesized enterprise fixtures, Sprint 0–6 build roadmap, and per-sprint Definition of Done (DoD) commands on Windows. |
-| [03-TEST-AND-FEEDBACK-VALIDATION-PLAN.md](docs/03-TEST-AND-FEEDBACK-VALIDATION-PLAN.md) | Unit, Integration, Playwright E2E test suites, plus the dedicated **Reviewer Feedback Validation Matrix** (sub-second noisy Hinglish, 100-PR drift at scale, strict ACL red-teaming, spoken confirmation edge cases). |
-| [04-GCP-AND-GEMINI-ENTERPRISE-INTEGRATION.md](docs/04-GCP-AND-GEMINI-ENTERPRISE-INTEGRATION.md) | Colleague IAM & budget setup for the \$100 GCP credits, cost-guard playbook, `gcloud` provisioning, Vertex AI Agent Engine deployment, and Gemini Enterprise registration. |
-| [06-GEMINI-LIVE-STATUS-M1-M2.md](docs/06-GEMINI-LIVE-STATUS-M1-M2.md) | Current scope, measured Gemini Live results, rehearsal steps, M3 hosting and M4 billing evidence, and remaining handoff, recording and submission tasks. |
-| [07-TESTING-GUIDE.md](docs/07-TESTING-GUIDE.md) | **How to test:** offline suites, hosted-mode smoke, the 8-case multi-tenant Gemini Live check (7/7 on the first seven; C8 not run live yet), the mic rehearsal, and the hosted-link checklist (M3). |
-| [08-DEMO-VIDEO-SCRIPT.md](docs/08-DEMO-VIDEO-SCRIPT.md) | **Demo video:** scene-by-scene 1–2 minute script that matches the current build, with only measured numbers. |
-| [05-DEMO-RUNBOOK-AND-SCORING-CHECKLIST.md](docs/05-DEMO-RUNBOOK-AND-SCORING-CHECKLIST.md) | Beat-by-beat 3–5 minute live hackathon demo script, 3-tier fallback modes (live mic / WAV injector / offline mock), and final judging verification checklist. |
+| `backend/` | FastAPI app: voice gateway, Decision Agent and tools, ACL/DLP/confirmation, console, webhooks |
+| `frontend/` | Next.js PWA: voice UI (`/voice`), governance console (`/console`), brief viewer (`/briefs`) |
+| `mock-services/` | Mock Jira, Slack, tenant CRM, staging portal and mailer |
+| `fixtures/` | Synthetic enterprise data, labelled drift PRs, audio benchmark fixtures |
+| `infra/` | Dockerfiles, Cloud Build configs and GCP deploy scripts |
+| `scripts/` | Local setup, dev stack, repository sync, E2E and Live check runners (PowerShell and Python) |
+| `tests/` | Unit, integration, security, benchmark, Playwright E2E and demo specs |
+| `docs/` | Architecture, testing guide and design notes |
 
----
+## Getting started
 
-## Reviewer Feedback Traceability Matrix
+### Prerequisites
 
-| Reviewer Feedback (`Feedback.jpeg`) | Architectural Defense | Validation Gate |
-| :--- | :--- | :--- |
-| *"Validate sub-second Hinglish performance in noisy server rooms"* | Bidirectional WebSocket PCM16 streaming (`16 kHz` in / `24 kHz` out), WebRTC noise suppression + speech-band filtering, client audio-buffer flush on barge-in, Gemini Live native audio. | `FB-01` targets include 25+ Hinglish/barge-in utterances across 15/10/5 dB SNR datacenter noise, `p50 TTFA ≤ 700 ms`, `p95 TTFA ≤ 950 ms`, `barge-in stop ≤ 150 ms`, and `Entity F1 ≥ 0.92` at 10 dB SNR. The M2 Gemini Live rehearsal measured a median **1.7 s** to first audio, above the p50 target. |
-| *"Test PR-drift detection at scale"* | Async PR webhook queue + idempotent commit-SHA deduplication + a diff-vs-doc classifier comparing `openbao/openbao` Go plugin code against `.mdx` docs. It uses deterministic local rules by default (`TEXT_LLM_PROVIDER=local`) and can opt in to Gemini via `TEXT_LLM_PROVIDER=vertex` (`GEMINI_FAST_MODEL`). | `FB-02` targets: `F1 ≥ 0.91`, `FPR ≤ 0.08`, `≤ ₹5/PR`. **Measured 12 Dec 2026, offline rules, no Gemini:** on 42 real merged `openbao/openbao` PRs (11 with drift) F1 **0.35** (precision 0.50, recall 0.27, false-positive rate 0.10), below target. A 100-PR synthetic run with 70 concurrent webhooks deduplicated to 15 alerts at about ₹2.19/PR (estimate); its F1 of 1.0 is a pipeline check, not accuracy, because the rules and the synthetic mutator share an author. The Gemini run on the 42 real PRs is not done yet. Evidence: [`docs/evidence/fb02/`](docs/evidence/fb02/). |
-| *"Keep strict ACLs"* | Two-layer defense-in-depth: **Pre-LLM Data Projection** strips `file:line`, diffs, and internal Jira notes before tool output reaches the model; **Post-LLM DLP Scanner** blocks leaked paths/code from text & TTS. | `FB-03`: 6-role × endpoint/WS/brief matrix + 15+ adversarial Hinglish/English prompt-injection & IDOR red-team tests; **0% raw code leakage** across non-dev roles. |
-| *"Spoken confirmation before client briefs"* | Server-side **Two-Phase Action Confirmation Gate** (`pending_actions` with `payload_hash` + 90s TTL). Mutating tools (`stage_pack`, `send_compat_brief`, `create_rfe_ticket`) reject direct calls with `403 CONFIRMATION_REQUIRED`. | `FB-04`: 12+ edge-case tests covering direct call block, `"Haan"` execution, `"Nahi"` abort, ambiguous Hinglish rejection, payload tampering, token replay, expiry, and barge-in invalidation. |
+- Git
+- [uv](https://docs.astral.sh/uv/) (installs Python 3.12 for you)
+- Node.js 22 or newer, and `pnpm`
+- For live voice only: a Google Cloud project with Vertex AI enabled, and `gcloud auth application-default login`
 
----
+### Quick setup on Windows
 
-## Verified Local Workstation Baseline (Windows)
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\setup-local.ps1   # deps, .env, openbao checkout, seeded DB
+powershell -ExecutionPolicy Bypass -File scripts\dev-local.ps1     # mock services, backend and frontend
+```
 
-These tools were checked on the development machine.
-- **Git:** `2.37.2.windows.2` (initialized with `main` branch)
-- **Node.js / Package Managers:** Node `v24.19.0`, `npm 11.17.0`, `pnpm` available
-- **Python / `uv`:** `uv 0.11.26` installed (CPython `3.14.6` currently cached; **Sprint 0 will run `uv python install 3.12`** for full wheel compatibility with `google-adk`, `asyncpg`, and audio/ML packages)
-- **Docker / `gcloud`:** Not required during Phase 1 (Mock Mode uses zero-Docker SQLite + local FastAPI + Next.js). `gcloud` CLI is installed only in Phase 3, and **Cloud Build** (`gcloud builds submit`) handles container builds remotely without needing local Docker Desktop.
+### Manual setup (any OS)
 
----
+```bash
+# 1. Dependencies
+uv sync --directory backend --all-groups --python 3.12
+uv sync --directory mock-services --python 3.12
+pnpm --dir frontend install --frozen-lockfile
 
-## Original Reference Assets Preserved in Repo Root
+# 2. Configuration
+cp .env.example .env
 
-- `1795956530957-SutraIdeaSubmissionBWG.pdf` — Official Build with Google Gemini hackathon idea submission deck (12 slides).
-- `feedback.jpeg` — Official reviewer feedback screenshot from the organizing/evaluating team.
+# 3. Read-only sparse checkout of the reference product
+git clone --depth 1 --filter=blob:none --sparse https://github.com/openbao/openbao.git .cache/openbao-repo
+git -C .cache/openbao-repo sparse-checkout set --no-cone /CODEOWNERS /CHANGELOG.md \
+  /internal/builtin/database/ /internal/builtin/logical/ssh/ \
+  /website/content/docs/secrets/databases/ /website/content/docs/secrets/ssh/
+
+# 4. Seed the capability graph
+(cd backend && uv run python -m app.seed)
+```
+
+### Run the stack
+
+Start each service in its own terminal:
+
+```bash
+(cd mock-services && uv run uvicorn app.main:app --host 127.0.0.1 --port 8010)
+(cd backend && MOCK_SERVICES_URL=http://127.0.0.1:8010 uv run uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload)
+pnpm --dir frontend dev
+```
+
+Then open:
+
+- Voice UI: http://127.0.0.1:3000/voice
+- Governance console: http://127.0.0.1:3000/console
+- Backend health: http://127.0.0.1:8000/healthz
+- Mock services state: http://127.0.0.1:8010/inspection/state
+
+In the default `mock` mode, everything runs locally with no cloud calls and a scripted voice engine. Try asking, for example: *"FinBank pe Postgres sixteen, scram-sha-256 password rotation chalega kya?"*
+
+### Live voice with Gemini
+
+Run the backend in `hybrid` mode to keep local data and mock services but use Gemini Live for voice:
+
+```bash
+cd backend
+SUTRA_ENV=hybrid VOICE_LIVE_ENABLED=true \
+GOOGLE_GENAI_USE_VERTEXAI=true GOOGLE_CLOUD_PROJECT=<your-gcp-project> GOOGLE_CLOUD_LOCATION=us-central1 \
+GEMINI_LIVE_MODEL=gemini-3.8-live MOCK_SERVICES_URL=http://127.0.0.1:8010 \
+uv run uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+On Windows, `scripts\start-rehearsal.ps1` starts all three services in this mode with low session caps. Use wired headphones for the best barge-in behaviour.
+
+## Configuration
+
+All settings are environment variables, documented in [`.env.example`](.env.example). The main ones:
+
+| Variable | Purpose |
+| :--- | :--- |
+| `SUTRA_ENV` | `mock` (local only), `hybrid` (local data + Gemini Live) or `gcp` |
+| `MOCK_SERVICES_URL` | Base URL of the mock enterprise services |
+| `NEXT_PUBLIC_BACKEND_URL`, `NEXT_PUBLIC_WS_URL` | Backend URLs used by the browser |
+| `OPENBAO_REPO_DIR` | Path to the synced product repository |
+| `GEMINI_LIVE_MODEL`, `VOICE_LIVE_ENABLED`, `GEMINI_LIVE_LANGUAGE` | Live voice model and options |
+| `GOOGLE_GENAI_USE_VERTEXAI`, `GOOGLE_CLOUD_PROJECT`, `GOOGLE_CLOUD_LOCATION` | Vertex AI access |
+| `TEXT_LLM_PROVIDER` | `local` rules or `vertex` Gemini models for extraction and drift |
+| `CONFIRMATION_TTL_SECONDS` | How long a proposed action waits for a spoken yes |
+| `DEMO_PERSONAS` | Roles allowed to open a session |
+| `MAX_VOICE_SESSION_SEC`, `LIVE_IDLE_SEC`, `MAX_LIVE_SESSIONS`, `MAX_LIVE_SESSIONS_PER_USER`, `SESSION_REQUESTS_PER_MIN` | Limits on paid Live sessions |
+| `SUTRA_HOSTED`, `STATIC_DIR` | Hosted mode: single origin with the exported frontend |
+| `SUTRA_JWT_SECRET`, `GITHUB_WEBHOOK_SECRET`, `GITHUB_TOKEN` | Secrets. Replace the development placeholders before hosting |
+| `AGENT_SERVICE_KEY`, `GEMINI_ENTERPRISE_ROLE_MAP`, `GEMINI_ENTERPRISE_DEFAULT_ROLE` | Agent Engine tool endpoints and the server-side role directory |
+
+Never commit real secrets or Google credentials. Live access uses Application Default Credentials from your own profile.
+
+### Roles
+
+| Role | Hears code provenance | Can stage packs and file RFEs | Console actions |
+| :--- | :---: | :---: | :--- |
+| `core_dev` | Yes | Yes | Drift details, fix drift, sync repositories |
+| `security_lead` | Yes | Yes | Above, plus ignore drift and approve or reject review items |
+| `l2_support` | No | Yes | Views the drift summary |
+| `support_engineer`, `field_se` | No | Yes | No |
+| `partner_tech` | No | No (can send briefs) | No |
+
+## Testing
+
+```bash
+# Backend: unit, integration, security and benchmark tests, plus lint
+(cd backend && uv run pytest -q && uv run ruff check app ../tests ../scripts)
+
+# Frontend: types, lint and unit tests
+pnpm --dir frontend exec tsc --noEmit
+pnpm --dir frontend lint
+pnpm --dir frontend test
+
+# Playwright E2E against a running stack
+E2E_BASE_URL=http://127.0.0.1:3000 E2E_MOCK_URL=http://127.0.0.1:8010 pnpm --dir frontend test:e2e
+```
+
+Some backend tests need the `.cache/openbao-repo` checkout. Tests marked `live` need real Gemini access and are skipped by default. On Windows, `scripts\run-e2e.ps1` starts the stack and runs the Playwright suite in one step. See [docs/07-TESTING-GUIDE.md](docs/07-TESTING-GUIDE.md) for hosted-mode and Gemini Live checks.
+
+## Deployment
+
+- **Cloud Run (single origin):** `infra/scripts/deploy-live.ps1` builds `infra/Dockerfile.live` with Cloud Build and deploys one service that serves the exported frontend, the API and the voice WebSocket. Run it with `-DryRun` first to print the plan.
+- **Vertex AI Agent Engine:** `infra/scripts/deploy-agent-engine.py` deploys the Decision Agent. `infra/scripts/agent-engine-smoke.py` checks that each role gets the right level of detail.
+
+Keep deployed URLs and access keys out of the repository.
+
+## Documentation
+
+- [Architecture and design](docs/01-ARCHITECTURE-AND-DESIGN.md): diagrams, ports and adapters, schemas, access control and DLP, the confirmation state machine, the WebSocket audio protocol and tool contracts.
+- [Testing guide](docs/07-TESTING-GUIDE.md): offline suites, hosted-mode smoke tests and Gemini Live checks.
+
+## License
+
+Licensed under the Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
