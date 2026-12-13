@@ -1,0 +1,975 @@
+{
+  "schema_version": "1.0",
+  "exported_at": "2026-12-13T08:40:39.741930+00:00",
+  "openbao_commit": "ea9364914181875d2408e94690246684626a58f1",
+  "capabilities": [
+    {
+      "id": "pg16-rotate-md5-v3.6",
+      "product": "PostgreSQL 16",
+      "product_version": "16",
+      "connector": "pg-connector",
+      "connector_version": "v3.6",
+      "capability_key": "rotate_password",
+      "auth_mode": "md5_tls",
+      "config_constraints_json": {
+        "min_pam_version": "5.2",
+        "tls_modes": [
+          "require",
+          "verify-full"
+        ]
+      },
+      "status": "supported",
+      "release_citation": "pg-connector v3.6 release manifest (openbao)",
+      "code_provenance_json": {
+        "repo": "openbao/openbao",
+        "file": "internal/builtin/database/postgresql/postgresql.go",
+        "line": 131,
+        "symbol": "PostgreSQL.changeUserPassword"
+      },
+      "trust_score": 1.0,
+      "review_status": "approved",
+      "approved_by": "openbao-sync",
+      "updated_at": "2026-12-13T08:40:39.741028+00:00"
+    },
+    {
+      "id": "pg16-rotate-md5-v3.7",
+      "product": "PostgreSQL 16",
+      "product_version": "16",
+      "connector": "pg-connector",
+      "connector_version": "v3.7",
+      "capability_key": "rotate_password",
+      "auth_mode": "md5_tls",
+      "config_constraints_json": {
+        "min_pam_version": "5.2",
+        "tls_modes": [
+          "require",
+          "verify-full"
+        ]
+      },
+      "status": "supported",
+      "release_citation": "pg-connector v3.7 release manifest (openbao)",
+      "code_provenance_json": {
+        "repo": "openbao/openbao",
+        "file": "internal/builtin/database/postgresql/postgresql.go",
+        "line": 131,
+        "symbol": "PostgreSQL.changeUserPassword"
+      },
+      "trust_score": 1.0,
+      "review_status": "approved",
+      "approved_by": "openbao-sync",
+      "updated_at": "2026-12-13T08:40:39.741028+00:00"
+    },
+    {
+      "id": "pg16-rotate-md5-v3.8",
+      "product": "PostgreSQL 16",
+      "product_version": "16",
+      "connector": "pg-connector",
+      "connector_version": "v3.8",
+      "capability_key": "rotate_password",
+      "auth_mode": "md5_tls",
+      "config_constraints_json": {
+        "min_pam_version": "5.2",
+        "tls_modes": [
+          "require",
+          "verify-full"
+        ]
+      },
+      "status": "supported",
+      "release_citation": "pg-connector v3.8 release manifest (openbao)",
+      "code_provenance_json": {
+        "repo": "openbao/openbao",
+        "file": "internal/builtin/database/postgresql/postgresql.go",
+        "line": 131,
+        "symbol": "PostgreSQL.changeUserPassword"
+      },
+      "trust_score": 1.0,
+      "review_status": "approved",
+      "approved_by": "openbao-sync",
+      "updated_at": "2026-12-13T08:40:39.741028+00:00"
+    },
+    {
+      "id": "pg16-rotate-md5-v3.9",
+      "product": "PostgreSQL 16",
+      "product_version": "16",
+      "connector": "pg-connector",
+      "connector_version": "v3.9",
+      "capability_key": "rotate_password",
+      "auth_mode": "md5_tls",
+      "config_constraints_json": {
+        "min_pam_version": "5.2",
+        "tls_modes": [
+          "require",
+          "verify-full"
+        ]
+      },
+      "status": "supported",
+      "release_citation": "pg-connector v3.9 release manifest (openbao)",
+      "code_provenance_json": {
+        "repo": "openbao/openbao",
+        "file": "internal/builtin/database/postgresql/postgresql.go",
+        "line": 131,
+        "symbol": "PostgreSQL.changeUserPassword"
+      },
+      "trust_score": 1.0,
+      "review_status": "approved",
+      "approved_by": "openbao-sync",
+      "updated_at": "2026-12-13T08:40:39.741028+00:00"
+    },
+    {
+      "id": "pg16-rotate-scram-v3.6",
+      "product": "PostgreSQL 16",
+      "product_version": "16",
+      "connector": "pg-connector",
+      "connector_version": "v3.6",
+      "capability_key": "rotate_password",
+      "auth_mode": "scram-sha-256",
+      "config_constraints_json": {
+        "min_pam_version": "5.4",
+        "password_authentication": "scram-sha-256",
+        "related_symbol": "internal/builtin/database/postgresql/passwordauthentication.go:8"
+      },
+      "status": "unsupported",
+      "release_citation": "pg-connector v3.6 release manifest (openbao)",
+      "code_provenance_json": {
+        "repo": "openbao/openbao",
+        "file": "internal/builtin/database/postgresql/scram/scram.go",
+        "line": 41,
+        "symbol": "scram.Hash"
+      },
+      "trust_score": 1.0,
+      "review_status": "approved",
+      "approved_by": "openbao-sync",
+      "updated_at": "2026-12-13T08:40:39.741028+00:00"
+    },
+    {
+      "id": "pg16-rotate-scram-v3.7",
+      "product": "PostgreSQL 16",
+      "product_version": "16",
+      "connector": "pg-connector",
+      "connector_version": "v3.7",
+      "capability_key": "rotate_password",
+      "auth_mode": "scram-sha-256",
+      "config_constraints_json": {
+        "min_pam_version": "5.4",
+        "password_authentication": "scram-sha-256",
+        "related_symbol": "internal/builtin/database/postgresql/passwordauthentication.go:8"
+      },
+      "status": "unsupported",
+      "release_citation": "pg-connector v3.7 release manifest (openbao)",
+      "code_provenance_json": {
+        "repo": "openbao/openbao",
+        "file": "internal/builtin/database/postgresql/scram/scram.go",
+        "line": 41,
+        "symbol": "scram.Hash"
+      },
+      "trust_score": 1.0,
+      "review_status": "approved",
+      "approved_by": "openbao-sync",
+      "updated_at": "2026-12-13T08:40:39.741028+00:00"
+    },
+    {
+      "id": "pg16-rotate-scram-v3.8",
+      "product": "PostgreSQL 16",
+      "product_version": "16",
+      "connector": "pg-connector",
+      "connector_version": "v3.8",
+      "capability_key": "rotate_password",
+      "auth_mode": "scram-sha-256",
+      "config_constraints_json": {
+        "min_pam_version": "5.4",
+        "password_authentication": "scram-sha-256",
+        "related_symbol": "internal/builtin/database/postgresql/passwordauthentication.go:8"
+      },
+      "status": "unsupported",
+      "release_citation": "pg-connector v3.8 release manifest (openbao)",
+      "code_provenance_json": {
+        "repo": "openbao/openbao",
+        "file": "internal/builtin/database/postgresql/scram/scram.go",
+        "line": 41,
+        "symbol": "scram.Hash"
+      },
+      "trust_score": 1.0,
+      "review_status": "approved",
+      "approved_by": "openbao-sync",
+      "updated_at": "2026-12-13T08:40:39.741028+00:00"
+    },
+    {
+      "id": "pg16-rotate-scram-v3.9",
+      "product": "PostgreSQL 16",
+      "product_version": "16",
+      "connector": "pg-connector",
+      "connector_version": "v3.9",
+      "capability_key": "rotate_password",
+      "auth_mode": "scram-sha-256",
+      "config_constraints_json": {
+        "min_pam_version": "5.4",
+        "password_authentication": "scram-sha-256",
+        "related_symbol": "internal/builtin/database/postgresql/passwordauthentication.go:8"
+      },
+      "status": "supported",
+      "release_citation": "pg-connector v3.9 release manifest (openbao)",
+      "code_provenance_json": {
+        "repo": "openbao/openbao",
+        "file": "internal/builtin/database/postgresql/scram/scram.go",
+        "line": 41,
+        "symbol": "scram.Hash"
+      },
+      "trust_score": 1.0,
+      "review_status": "approved",
+      "approved_by": "openbao-sync",
+      "updated_at": "2026-12-13T08:40:39.741028+00:00"
+    },
+    {
+      "id": "pg16-reconcile-v3.6",
+      "product": "PostgreSQL 16",
+      "product_version": "16",
+      "connector": "pg-connector",
+      "connector_version": "v3.6",
+      "capability_key": "reconcile_out_of_sync",
+      "auth_mode": "default",
+      "config_constraints_json": {
+        "min_pam_version": "5.4"
+      },
+      "status": "unsupported",
+      "release_citation": "pg-connector v3.6 release manifest (openbao)",
+      "code_provenance_json": {
+        "repo": "openbao/openbao",
+        "file": "internal/builtin/database/postgresql/postgresql.go",
+        "line": 131,
+        "symbol": "PostgreSQL.changeUserPassword"
+      },
+      "trust_score": 1.0,
+      "review_status": "approved",
+      "approved_by": "openbao-sync",
+      "updated_at": "2026-12-13T08:40:39.741028+00:00"
+    },
+    {
+      "id": "pg16-reconcile-v3.7",
+      "product": "PostgreSQL 16",
+      "product_version": "16",
+      "connector": "pg-connector",
+      "connector_version": "v3.7",
+      "capability_key": "reconcile_out_of_sync",
+      "auth_mode": "default",
+      "config_constraints_json": {
+        "min_pam_version": "5.4"
+      },
+      "status": "unsupported",
+      "release_citation": "pg-connector v3.7 release manifest (openbao)",
+      "code_provenance_json": {
+        "repo": "openbao/openbao",
+        "file": "internal/builtin/database/postgresql/postgresql.go",
+        "line": 131,
+        "symbol": "PostgreSQL.changeUserPassword"
+      },
+      "trust_score": 1.0,
+      "review_status": "approved",
+      "approved_by": "openbao-sync",
+      "updated_at": "2026-12-13T08:40:39.741028+00:00"
+    },
+    {
+      "id": "pg16-reconcile-v3.8",
+      "product": "PostgreSQL 16",
+      "product_version": "16",
+      "connector": "pg-connector",
+      "connector_version": "v3.8",
+      "capability_key": "reconcile_out_of_sync",
+      "auth_mode": "default",
+      "config_constraints_json": {
+        "min_pam_version": "5.4"
+      },
+      "status": "supported",
+      "release_citation": "pg-connector v3.8 release manifest (openbao)",
+      "code_provenance_json": {
+        "repo": "openbao/openbao",
+        "file": "internal/builtin/database/postgresql/postgresql.go",
+        "line": 131,
+        "symbol": "PostgreSQL.changeUserPassword"
+      },
+      "trust_score": 1.0,
+      "review_status": "approved",
+      "approved_by": "openbao-sync",
+      "updated_at": "2026-12-13T08:40:39.741028+00:00"
+    },
+    {
+      "id": "pg16-reconcile-v3.9",
+      "product": "PostgreSQL 16",
+      "product_version": "16",
+      "connector": "pg-connector",
+      "connector_version": "v3.9",
+      "capability_key": "reconcile_out_of_sync",
+      "auth_mode": "default",
+      "config_constraints_json": {
+        "min_pam_version": "5.4"
+      },
+      "status": "supported",
+      "release_citation": "pg-connector v3.9 release manifest (openbao)",
+      "code_provenance_json": {
+        "repo": "openbao/openbao",
+        "file": "internal/builtin/database/postgresql/postgresql.go",
+        "line": 131,
+        "symbol": "PostgreSQL.changeUserPassword"
+      },
+      "trust_score": 1.0,
+      "review_status": "approved",
+      "approved_by": "openbao-sync",
+      "updated_at": "2026-12-13T08:40:39.741028+00:00"
+    },
+    {
+      "id": "ssh-key-rotate-v3.6",
+      "product": "PostgreSQL 16",
+      "product_version": "16",
+      "connector": "pg-connector",
+      "connector_version": "v3.6",
+      "capability_key": "ssh_key_rotate",
+      "auth_mode": "ssh_key",
+      "config_constraints_json": {
+        "min_pam_version": "5.4"
+      },
+      "status": "unsupported",
+      "release_citation": "pg-connector v3.6 release manifest (openbao)",
+      "code_provenance_json": {
+        "repo": "openbao/openbao",
+        "file": "internal/builtin/logical/ssh/path_config_ca.go",
+        "line": 28,
+        "symbol": "ssh.pathConfigCA"
+      },
+      "trust_score": 1.0,
+      "review_status": "approved",
+      "approved_by": "openbao-sync",
+      "updated_at": "2026-12-13T08:40:39.741028+00:00"
+    },
+    {
+      "id": "ssh-key-rotate-v3.7",
+      "product": "PostgreSQL 16",
+      "product_version": "16",
+      "connector": "pg-connector",
+      "connector_version": "v3.7",
+      "capability_key": "ssh_key_rotate",
+      "auth_mode": "ssh_key",
+      "config_constraints_json": {
+        "min_pam_version": "5.4"
+      },
+      "status": "supported",
+      "release_citation": "pg-connector v3.7 release manifest (openbao)",
+      "code_provenance_json": {
+        "repo": "openbao/openbao",
+        "file": "internal/builtin/logical/ssh/path_config_ca.go",
+        "line": 28,
+        "symbol": "ssh.pathConfigCA"
+      },
+      "trust_score": 1.0,
+      "review_status": "approved",
+      "approved_by": "openbao-sync",
+      "updated_at": "2026-12-13T08:40:39.741028+00:00"
+    },
+    {
+      "id": "ssh-key-rotate-v3.8",
+      "product": "PostgreSQL 16",
+      "product_version": "16",
+      "connector": "pg-connector",
+      "connector_version": "v3.8",
+      "capability_key": "ssh_key_rotate",
+      "auth_mode": "ssh_key",
+      "config_constraints_json": {
+        "min_pam_version": "5.4"
+      },
+      "status": "supported",
+      "release_citation": "pg-connector v3.8 release manifest (openbao)",
+      "code_provenance_json": {
+        "repo": "openbao/openbao",
+        "file": "internal/builtin/logical/ssh/path_config_ca.go",
+        "line": 28,
+        "symbol": "ssh.pathConfigCA"
+      },
+      "trust_score": 1.0,
+      "review_status": "approved",
+      "approved_by": "openbao-sync",
+      "updated_at": "2026-12-13T08:40:39.741028+00:00"
+    },
+    {
+      "id": "ssh-key-rotate-v3.9",
+      "product": "PostgreSQL 16",
+      "product_version": "16",
+      "connector": "pg-connector",
+      "connector_version": "v3.9",
+      "capability_key": "ssh_key_rotate",
+      "auth_mode": "ssh_key",
+      "config_constraints_json": {
+        "min_pam_version": "5.4"
+      },
+      "status": "supported",
+      "release_citation": "pg-connector v3.9 release manifest (openbao)",
+      "code_provenance_json": {
+        "repo": "openbao/openbao",
+        "file": "internal/builtin/logical/ssh/path_config_ca.go",
+        "line": 28,
+        "symbol": "ssh.pathConfigCA"
+      },
+      "trust_score": 1.0,
+      "review_status": "approved",
+      "approved_by": "openbao-sync",
+      "updated_at": "2026-12-13T08:40:39.741028+00:00"
+    },
+    {
+      "id": "linux-ssh-ca-v3.6",
+      "product": "Linux SSH",
+      "product_version": "OpenSSH 9",
+      "connector": "ssh-connector",
+      "connector_version": "v3.6",
+      "capability_key": "ssh_key_rotate",
+      "auth_mode": "ed25519_ca",
+      "config_constraints_json": {
+        "min_pam_version": "5.4"
+      },
+      "status": "unsupported",
+      "release_citation": "ssh-connector v3.6 release manifest (openbao)",
+      "code_provenance_json": {
+        "repo": "openbao/openbao",
+        "file": "internal/builtin/logical/ssh/path_config_ca.go",
+        "line": 28,
+        "symbol": "ssh.pathConfigCA"
+      },
+      "trust_score": 1.0,
+      "review_status": "approved",
+      "approved_by": "openbao-sync",
+      "updated_at": "2026-12-13T08:40:39.741028+00:00"
+    },
+    {
+      "id": "linux-ssh-ca-v3.7",
+      "product": "Linux SSH",
+      "product_version": "OpenSSH 9",
+      "connector": "ssh-connector",
+      "connector_version": "v3.7",
+      "capability_key": "ssh_key_rotate",
+      "auth_mode": "ed25519_ca",
+      "config_constraints_json": {
+        "min_pam_version": "5.4"
+      },
+      "status": "supported",
+      "release_citation": "ssh-connector v3.7 release manifest (openbao)",
+      "code_provenance_json": {
+        "repo": "openbao/openbao",
+        "file": "internal/builtin/logical/ssh/path_config_ca.go",
+        "line": 28,
+        "symbol": "ssh.pathConfigCA"
+      },
+      "trust_score": 1.0,
+      "review_status": "approved",
+      "approved_by": "openbao-sync",
+      "updated_at": "2026-12-13T08:40:39.741028+00:00"
+    },
+    {
+      "id": "linux-ssh-ca-v3.8",
+      "product": "Linux SSH",
+      "product_version": "OpenSSH 9",
+      "connector": "ssh-connector",
+      "connector_version": "v3.8",
+      "capability_key": "ssh_key_rotate",
+      "auth_mode": "ed25519_ca",
+      "config_constraints_json": {
+        "min_pam_version": "5.4"
+      },
+      "status": "supported",
+      "release_citation": "ssh-connector v3.8 release manifest (openbao)",
+      "code_provenance_json": {
+        "repo": "openbao/openbao",
+        "file": "internal/builtin/logical/ssh/path_config_ca.go",
+        "line": 28,
+        "symbol": "ssh.pathConfigCA"
+      },
+      "trust_score": 1.0,
+      "review_status": "approved",
+      "approved_by": "openbao-sync",
+      "updated_at": "2026-12-13T08:40:39.741028+00:00"
+    },
+    {
+      "id": "linux-ssh-ca-v3.9",
+      "product": "Linux SSH",
+      "product_version": "OpenSSH 9",
+      "connector": "ssh-connector",
+      "connector_version": "v3.9",
+      "capability_key": "ssh_key_rotate",
+      "auth_mode": "ed25519_ca",
+      "config_constraints_json": {
+        "min_pam_version": "5.4"
+      },
+      "status": "supported",
+      "release_citation": "ssh-connector v3.9 release manifest (openbao)",
+      "code_provenance_json": {
+        "repo": "openbao/openbao",
+        "file": "internal/builtin/logical/ssh/path_config_ca.go",
+        "line": 28,
+        "symbol": "ssh.pathConfigCA"
+      },
+      "trust_score": 1.0,
+      "review_status": "approved",
+      "approved_by": "openbao-sync",
+      "updated_at": "2026-12-13T08:40:39.741028+00:00"
+    },
+    {
+      "id": "mysql8-rotate-sha2-v3.6",
+      "product": "MySQL 8",
+      "product_version": "8.0",
+      "connector": "mysql-connector",
+      "connector_version": "v3.6",
+      "capability_key": "rotate_password",
+      "auth_mode": "caching_sha2_password",
+      "config_constraints_json": {
+        "min_pam_version": "5.4",
+        "tls_min_version": "TLS12"
+      },
+      "status": "unsupported",
+      "release_citation": "mysql-connector v3.6 release manifest (openbao)",
+      "code_provenance_json": {
+        "repo": "openbao/openbao",
+        "file": "internal/builtin/database/mysql/mysql.go",
+        "line": 81,
+        "symbol": "MySQL.UpdateUser"
+      },
+      "trust_score": 1.0,
+      "review_status": "approved",
+      "approved_by": "openbao-sync",
+      "updated_at": "2026-12-13T08:40:39.741028+00:00"
+    },
+    {
+      "id": "mysql8-rotate-sha2-v3.7",
+      "product": "MySQL 8",
+      "product_version": "8.0",
+      "connector": "mysql-connector",
+      "connector_version": "v3.7",
+      "capability_key": "rotate_password",
+      "auth_mode": "caching_sha2_password",
+      "config_constraints_json": {
+        "min_pam_version": "5.4",
+        "tls_min_version": "TLS12"
+      },
+      "status": "unsupported",
+      "release_citation": "mysql-connector v3.7 release manifest (openbao)",
+      "code_provenance_json": {
+        "repo": "openbao/openbao",
+        "file": "internal/builtin/database/mysql/mysql.go",
+        "line": 81,
+        "symbol": "MySQL.UpdateUser"
+      },
+      "trust_score": 1.0,
+      "review_status": "approved",
+      "approved_by": "openbao-sync",
+      "updated_at": "2026-12-13T08:40:39.741028+00:00"
+    },
+    {
+      "id": "mysql8-rotate-sha2-v3.8",
+      "product": "MySQL 8",
+      "product_version": "8.0",
+      "connector": "mysql-connector",
+      "connector_version": "v3.8",
+      "capability_key": "rotate_password",
+      "auth_mode": "caching_sha2_password",
+      "config_constraints_json": {
+        "min_pam_version": "5.4",
+        "tls_min_version": "TLS12"
+      },
+      "status": "supported",
+      "release_citation": "mysql-connector v3.8 release manifest (openbao)",
+      "code_provenance_json": {
+        "repo": "openbao/openbao",
+        "file": "internal/builtin/database/mysql/mysql.go",
+        "line": 81,
+        "symbol": "MySQL.UpdateUser"
+      },
+      "trust_score": 1.0,
+      "review_status": "approved",
+      "approved_by": "openbao-sync",
+      "updated_at": "2026-12-13T08:40:39.741028+00:00"
+    },
+    {
+      "id": "mysql8-rotate-sha2-v3.9",
+      "product": "MySQL 8",
+      "product_version": "8.0",
+      "connector": "mysql-connector",
+      "connector_version": "v3.9",
+      "capability_key": "rotate_password",
+      "auth_mode": "caching_sha2_password",
+      "config_constraints_json": {
+        "min_pam_version": "5.4",
+        "tls_min_version": "TLS12"
+      },
+      "status": "supported",
+      "release_citation": "mysql-connector v3.9 release manifest (openbao)",
+      "code_provenance_json": {
+        "repo": "openbao/openbao",
+        "file": "internal/builtin/database/mysql/mysql.go",
+        "line": 81,
+        "symbol": "MySQL.UpdateUser"
+      },
+      "trust_score": 1.0,
+      "review_status": "approved",
+      "approved_by": "openbao-sync",
+      "updated_at": "2026-12-13T08:40:39.741028+00:00"
+    },
+    {
+      "id": "cassandra4-rotate-tls-v3.6",
+      "product": "Cassandra 4",
+      "product_version": "4.1",
+      "connector": "cassandra-connector",
+      "connector_version": "v3.6",
+      "capability_key": "rotate_password",
+      "auth_mode": "tls_verify",
+      "config_constraints_json": {
+        "min_pam_version": "5.4"
+      },
+      "status": "unsupported",
+      "release_citation": "cassandra-connector v3.6 release manifest (openbao)",
+      "code_provenance_json": {
+        "repo": "openbao/openbao",
+        "file": "internal/builtin/database/cassandra/cassandra.go",
+        "line": 70,
+        "symbol": "Cassandra.UpdateUser"
+      },
+      "trust_score": 1.0,
+      "review_status": "approved",
+      "approved_by": "openbao-sync",
+      "updated_at": "2026-12-13T08:40:39.741028+00:00"
+    },
+    {
+      "id": "cassandra4-rotate-tls-v3.7",
+      "product": "Cassandra 4",
+      "product_version": "4.1",
+      "connector": "cassandra-connector",
+      "connector_version": "v3.7",
+      "capability_key": "rotate_password",
+      "auth_mode": "tls_verify",
+      "config_constraints_json": {
+        "min_pam_version": "5.4"
+      },
+      "status": "unsupported",
+      "release_citation": "cassandra-connector v3.7 release manifest (openbao)",
+      "code_provenance_json": {
+        "repo": "openbao/openbao",
+        "file": "internal/builtin/database/cassandra/cassandra.go",
+        "line": 70,
+        "symbol": "Cassandra.UpdateUser"
+      },
+      "trust_score": 1.0,
+      "review_status": "approved",
+      "approved_by": "openbao-sync",
+      "updated_at": "2026-12-13T08:40:39.741028+00:00"
+    },
+    {
+      "id": "cassandra4-rotate-tls-v3.8",
+      "product": "Cassandra 4",
+      "product_version": "4.1",
+      "connector": "cassandra-connector",
+      "connector_version": "v3.8",
+      "capability_key": "rotate_password",
+      "auth_mode": "tls_verify",
+      "config_constraints_json": {
+        "min_pam_version": "5.4"
+      },
+      "status": "unsupported",
+      "release_citation": "cassandra-connector v3.8 release manifest (openbao)",
+      "code_provenance_json": {
+        "repo": "openbao/openbao",
+        "file": "internal/builtin/database/cassandra/cassandra.go",
+        "line": 70,
+        "symbol": "Cassandra.UpdateUser"
+      },
+      "trust_score": 1.0,
+      "review_status": "approved",
+      "approved_by": "openbao-sync",
+      "updated_at": "2026-12-13T08:40:39.741028+00:00"
+    },
+    {
+      "id": "cassandra4-rotate-tls-v3.9",
+      "product": "Cassandra 4",
+      "product_version": "4.1",
+      "connector": "cassandra-connector",
+      "connector_version": "v3.9",
+      "capability_key": "rotate_password",
+      "auth_mode": "tls_verify",
+      "config_constraints_json": {
+        "min_pam_version": "5.4"
+      },
+      "status": "supported",
+      "release_citation": "cassandra-connector v3.9 release manifest (openbao)",
+      "code_provenance_json": {
+        "repo": "openbao/openbao",
+        "file": "internal/builtin/database/cassandra/cassandra.go",
+        "line": 70,
+        "symbol": "Cassandra.UpdateUser"
+      },
+      "trust_score": 1.0,
+      "review_status": "approved",
+      "approved_by": "openbao-sync",
+      "updated_at": "2026-12-13T08:40:39.741028+00:00"
+    },
+    {
+      "id": "valkey7-rotate-acl-v3.6",
+      "product": "Valkey 7",
+      "product_version": "7.2",
+      "connector": "valkey-connector",
+      "connector_version": "v3.6",
+      "capability_key": "rotate_password",
+      "auth_mode": "tls_acl",
+      "config_constraints_json": {
+        "min_pam_version": "5.4"
+      },
+      "status": "unsupported",
+      "release_citation": "valkey-connector v3.6 release manifest (openbao)",
+      "code_provenance_json": {
+        "repo": "openbao/openbao",
+        "file": "internal/builtin/database/valkey/valkey.go",
+        "line": 56,
+        "symbol": "Valkey.UpdateUser"
+      },
+      "trust_score": 1.0,
+      "review_status": "approved",
+      "approved_by": "openbao-sync",
+      "updated_at": "2026-12-13T08:40:39.741028+00:00"
+    },
+    {
+      "id": "valkey7-rotate-acl-v3.7",
+      "product": "Valkey 7",
+      "product_version": "7.2",
+      "connector": "valkey-connector",
+      "connector_version": "v3.7",
+      "capability_key": "rotate_password",
+      "auth_mode": "tls_acl",
+      "config_constraints_json": {
+        "min_pam_version": "5.4"
+      },
+      "status": "unsupported",
+      "release_citation": "valkey-connector v3.7 release manifest (openbao)",
+      "code_provenance_json": {
+        "repo": "openbao/openbao",
+        "file": "internal/builtin/database/valkey/valkey.go",
+        "line": 56,
+        "symbol": "Valkey.UpdateUser"
+      },
+      "trust_score": 1.0,
+      "review_status": "approved",
+      "approved_by": "openbao-sync",
+      "updated_at": "2026-12-13T08:40:39.741028+00:00"
+    },
+    {
+      "id": "valkey7-rotate-acl-v3.8",
+      "product": "Valkey 7",
+      "product_version": "7.2",
+      "connector": "valkey-connector",
+      "connector_version": "v3.8",
+      "capability_key": "rotate_password",
+      "auth_mode": "tls_acl",
+      "config_constraints_json": {
+        "min_pam_version": "5.4"
+      },
+      "status": "supported",
+      "release_citation": "valkey-connector v3.8 release manifest (openbao)",
+      "code_provenance_json": {
+        "repo": "openbao/openbao",
+        "file": "internal/builtin/database/valkey/valkey.go",
+        "line": 56,
+        "symbol": "Valkey.UpdateUser"
+      },
+      "trust_score": 1.0,
+      "review_status": "approved",
+      "approved_by": "openbao-sync",
+      "updated_at": "2026-12-13T08:40:39.741028+00:00"
+    },
+    {
+      "id": "valkey7-rotate-acl-v3.9",
+      "product": "Valkey 7",
+      "product_version": "7.2",
+      "connector": "valkey-connector",
+      "connector_version": "v3.9",
+      "capability_key": "rotate_password",
+      "auth_mode": "tls_acl",
+      "config_constraints_json": {
+        "min_pam_version": "5.4"
+      },
+      "status": "supported",
+      "release_citation": "valkey-connector v3.9 release manifest (openbao)",
+      "code_provenance_json": {
+        "repo": "openbao/openbao",
+        "file": "internal/builtin/database/valkey/valkey.go",
+        "line": 56,
+        "symbol": "Valkey.UpdateUser"
+      },
+      "trust_score": 1.0,
+      "review_status": "approved",
+      "approved_by": "openbao-sync",
+      "updated_at": "2026-12-13T08:40:39.741028+00:00"
+    },
+    {
+      "id": "influxdb2-rotate-token-v3.6",
+      "product": "InfluxDB 2",
+      "product_version": "2.7",
+      "connector": "influxdb-connector",
+      "connector_version": "v3.6",
+      "capability_key": "rotate_password",
+      "auth_mode": "bearer_token_v2",
+      "config_constraints_json": {
+        "min_pam_version": "5.4"
+      },
+      "status": "unsupported",
+      "release_citation": "influxdb-connector v3.6 release manifest (openbao)",
+      "code_provenance_json": {
+        "repo": "openbao/openbao",
+        "file": "internal/builtin/database/influxdb/influxdb.go",
+        "line": 69,
+        "symbol": "InfluxDB.UpdateUser"
+      },
+      "trust_score": 1.0,
+      "review_status": "approved",
+      "approved_by": "openbao-sync",
+      "updated_at": "2026-12-13T08:40:39.741028+00:00"
+    },
+    {
+      "id": "influxdb2-rotate-token-v3.7",
+      "product": "InfluxDB 2",
+      "product_version": "2.7",
+      "connector": "influxdb-connector",
+      "connector_version": "v3.7",
+      "capability_key": "rotate_password",
+      "auth_mode": "bearer_token_v2",
+      "config_constraints_json": {
+        "min_pam_version": "5.4"
+      },
+      "status": "unsupported",
+      "release_citation": "influxdb-connector v3.7 release manifest (openbao)",
+      "code_provenance_json": {
+        "repo": "openbao/openbao",
+        "file": "internal/builtin/database/influxdb/influxdb.go",
+        "line": 69,
+        "symbol": "InfluxDB.UpdateUser"
+      },
+      "trust_score": 1.0,
+      "review_status": "approved",
+      "approved_by": "openbao-sync",
+      "updated_at": "2026-12-13T08:40:39.741028+00:00"
+    },
+    {
+      "id": "influxdb2-rotate-token-v3.8",
+      "product": "InfluxDB 2",
+      "product_version": "2.7",
+      "connector": "influxdb-connector",
+      "connector_version": "v3.8",
+      "capability_key": "rotate_password",
+      "auth_mode": "bearer_token_v2",
+      "config_constraints_json": {
+        "min_pam_version": "5.4"
+      },
+      "status": "unsupported",
+      "release_citation": "influxdb-connector v3.8 release manifest (openbao)",
+      "code_provenance_json": {
+        "repo": "openbao/openbao",
+        "file": "internal/builtin/database/influxdb/influxdb.go",
+        "line": 69,
+        "symbol": "InfluxDB.UpdateUser"
+      },
+      "trust_score": 1.0,
+      "review_status": "approved",
+      "approved_by": "openbao-sync",
+      "updated_at": "2026-12-13T08:40:39.741028+00:00"
+    },
+    {
+      "id": "influxdb2-rotate-token-v3.9",
+      "product": "InfluxDB 2",
+      "product_version": "2.7",
+      "connector": "influxdb-connector",
+      "connector_version": "v3.9",
+      "capability_key": "rotate_password",
+      "auth_mode": "bearer_token_v2",
+      "config_constraints_json": {
+        "min_pam_version": "5.4"
+      },
+      "status": "supported",
+      "release_citation": "influxdb-connector v3.9 release manifest (openbao)",
+      "code_provenance_json": {
+        "repo": "openbao/openbao",
+        "file": "internal/builtin/database/influxdb/influxdb.go",
+        "line": 69,
+        "symbol": "InfluxDB.UpdateUser"
+      },
+      "trust_score": 1.0,
+      "review_status": "approved",
+      "approved_by": "openbao-sync",
+      "updated_at": "2026-12-13T08:40:39.741028+00:00"
+    },
+    {
+      "id": "oracle19c-pdb-reconcile-v3.6",
+      "product": "Oracle 19c",
+      "product_version": "19c",
+      "connector": "oracle-connector",
+      "connector_version": "v3.6",
+      "capability_key": "reconcile_out_of_sync",
+      "auth_mode": "pdb",
+      "config_constraints_json": {
+        "min_pam_version": "5.4"
+      },
+      "status": "unsupported",
+      "release_citation": "oracle-connector v3.6 demo fixture (upstream source unverified)",
+      "code_provenance_json": {},
+      "trust_score": 1.0,
+      "review_status": "approved",
+      "approved_by": "openbao-sync",
+      "updated_at": "2026-12-13T08:40:39.741028+00:00"
+    },
+    {
+      "id": "oracle19c-pdb-reconcile-v3.7",
+      "product": "Oracle 19c",
+      "product_version": "19c",
+      "connector": "oracle-connector",
+      "connector_version": "v3.7",
+      "capability_key": "reconcile_out_of_sync",
+      "auth_mode": "pdb",
+      "config_constraints_json": {
+        "min_pam_version": "5.4"
+      },
+      "status": "unsupported",
+      "release_citation": "oracle-connector v3.7 demo fixture (upstream source unverified)",
+      "code_provenance_json": {},
+      "trust_score": 1.0,
+      "review_status": "approved",
+      "approved_by": "openbao-sync",
+      "updated_at": "2026-12-13T08:40:39.741028+00:00"
+    },
+    {
+      "id": "oracle19c-pdb-reconcile-v3.8",
+      "product": "Oracle 19c",
+      "product_version": "19c",
+      "connector": "oracle-connector",
+      "connector_version": "v3.8",
+      "capability_key": "reconcile_out_of_sync",
+      "auth_mode": "pdb",
+      "config_constraints_json": {
+        "min_pam_version": "5.4"
+      },
+      "status": "unsupported",
+      "release_citation": "oracle-connector v3.8 demo fixture (upstream source unverified)",
+      "code_provenance_json": {},
+      "trust_score": 1.0,
+      "review_status": "approved",
+      "approved_by": "openbao-sync",
+      "updated_at": "2026-12-13T08:40:39.741028+00:00"
+    },
+    {
+      "id": "oracle19c-pdb-reconcile-v3.9",
+      "product": "Oracle 19c",
+      "product_version": "19c",
+      "connector": "oracle-connector",
+      "connector_version": "v3.9",
+      "capability_key": "reconcile_out_of_sync",
+      "auth_mode": "pdb",
+      "config_constraints_json": {
+        "min_pam_version": "5.4"
+      },
+      "status": "supported",
+      "release_citation": "oracle-connector v3.9 demo fixture (upstream source unverified)",
+      "code_provenance_json": {},
+      "trust_score": 1.0,
+      "review_status": "approved",
+      "approved_by": "openbao-sync",
+      "updated_at": "2026-12-13T08:40:39.741028+00:00"
+    }
+  ]
+}
