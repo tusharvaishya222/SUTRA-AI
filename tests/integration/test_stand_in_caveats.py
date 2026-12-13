@@ -144,3 +144,11 @@ def test_filed_rfe_reply_says_mock(lang: str, expected: str) -> None:
         {"outcome": "action_executed", "action_result": {"ticket": {"ticket_id": "RFE-7"}}}, lang
     )
     assert expected in reply
+
+
+@pytest.mark.parametrize("language", ["hi-Latn", "en", "hi"])
+@pytest.mark.parametrize("action_type", ["send_compat_brief", "stage_pack", "create_rfe_ticket"])
+def test_reprompt_never_speaks_the_internal_action_id(language: str, action_type: str) -> None:
+    text = compose_grounded_reply({"outcome": "reprompt", "action_type": action_type}, language)
+    assert action_type not in text
+    assert "_" not in text

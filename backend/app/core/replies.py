@@ -180,6 +180,18 @@ def _compose_action_executed(facts: dict[str, Any], lang: str) -> str:
     return "Ho gaya."
 
 
+
+_REPROMPT_LABELS: dict[str, dict[str, str]] = {
+    "send_compat_brief": {
+        "hi": "staging और client brief",
+        "en": "staging the pack and sending the client brief",
+        "hi-Latn": "staging aur client brief",
+    },
+    "stage_pack": {"hi": "staging", "en": "staging the pack", "hi-Latn": "staging"},
+    "create_rfe_ticket": {"hi": "RFE file करने", "en": "filing the RFE", "hi-Latn": "RFE file karne"},
+    "": {"hi": "इस काम", "en": "this action", "hi-Latn": "is action"},
+}
+
 def compose_grounded_reply(facts: dict[str, Any], language: str = "en") -> str:
     """Compose a dynamic, role-safe response strictly from structured tool/repo-scan facts."""
     lang = _lang_bucket(language)
@@ -229,11 +241,14 @@ def compose_grounded_reply(facts: dict[str, Any], language: str = "en") -> str:
             return "That couldn't be confirmed. Please say it again."
         return "Yeh confirm nahi ho paya. Ek baar phir boliye."
     if outcome == "reprompt":
-        action_type = str(facts.get("action_type") or "action")
+        # Speak what is waiting, never the internal action id ("send_compat_brief").
+        action_type = str(facts.get("action_type") or "")
+        labels = _REPROMPT_LABELS.get(action_type, _REPROMPT_LABELS[""])
+        label = labels.get(lang, labels["hi-Latn"])
         if lang == "hi":
-            return f"कृपया {action_type} के लिए हाँ या नहीं में पुष्टि करें।"
+            return f"कृपया {label} के लिए हाँ या नहीं में पुष्टि करें।"
         if lang == "en":
-            return f"Please confirm yes or no for {action_type}."
-        return f"Samjha nahi—{action_type} ke liye haan ya nahi boliye."
+            return f"Please say yes or no to {label}."
+        return f"Samjha nahi—{label} ke liye haan ya nahi boliye."
 
     return str(facts.get("summary") or "")
