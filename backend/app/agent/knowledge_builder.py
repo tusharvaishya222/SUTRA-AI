@@ -67,7 +67,7 @@ class KnowledgeBuilder:
 
         for cav in await self.store.list_jira_caveats():
             text = (
-                f"Jira {cav['ticket_id']} {cav['product']} {cav['connector']} "
+                f"Jira {cav['ticket_id']} (mock) {cav['product']} {cav['connector']} "
                 f"fixed_in={cav.get('fixed_in_version')} {cav['summary_public']}"
             )
             await self.vectors.upsert_document(
@@ -141,12 +141,64 @@ class KnowledgeBuilder:
             "model_id": result.model_id,
         }
 
+    async def _repo_sync_records(self, payload: dict[str, Any]) -> list[dict[str, Any]]:
+        """Return the capability records a repo_sync review item covers, by id."""
+        wanted = set(payload.get("capability_ids") or [])
+        lookups = payload.get("lookups") or [[payload.get("repo_slug") or "", "repo_code_truth"]]
+        found: dict[str, dict[str, Any]] = {}
+        for product, capability_key in lookups:
+            rows = await self.store.lookup_capability(
+                product=str(product), capability_key=str(capability_key), approved_only=False
+            )
+            for row in rows:
+                if row["id"] in wanted:
+                    found[row["id"]] = row
+        return list(found.values())
+
+    async def _set_repo_sync_review(
+        self, payload: dict[str, Any], review_status: str, reviewer: str | None
+    ) -> list[str]:
+        repo_slug = payload.get("repo_slug", "repo")
+        branch = payload.get("branch", "main")
+        label = "approved" if review_status == "approved" else "rejected in review"
+        updated: list[str] = []
+        for row in await self._repo_sync_records(payload):
+            row = dict(row)
+            row["review_status"] = review_status
+            row["approved_by"] = reviewer if review_status == "approved" else None
+            row["trust_score"] = 0.8 if review_status == "approved" else 0.5
+            citation = str(row.get("release_citation") or "")
+            if row.get("capability_key") == "repo_code_truth":
+                row["release_citation"] = f"{repo_slug} ({branch}) code sync, {label}"
+            else:
+                row["release_citation"] = citation.replace("pending review", label)
+            row["updated_at"] = datetime.now(UTC).isoformat()
+            await self.store.upsert_capability(row)
+            updated.append(row["id"])
+        return updated
+
+    async def reject_review_item(self, item: dict[str, Any], reviewer: str) -> list[str]:
+        """Keep a rejected item's records out of answers. Returns the record ids changed."""
+        if item.get("item_type") != "repo_sync":
+            return []
+        raw_payload = item["payload_json"]
+        payload = json.loads(raw_payload) if isinstance(raw_payload, str) else dict(raw_payload)
+        return await self._set_repo_sync_review(payload, "rejected", reviewer)
+
     async def promote_review_item(
         self, item: dict[str, Any], approver: str
     ) -> dict[str, Any]:
         """Promote a lead-approved field note or PR update into live capabilities & VectorStore."""
         raw_payload = item["payload_json"]
         payload = json.loads(raw_payload) if isinstance(raw_payload, str) else dict(raw_payload)
+
+        if item.get("item_type") == "repo_sync":
+            # A repo sync's records already exist; approval only makes them count.
+            capability_ids = await self._set_repo_sync_review(payload, "approved", approver)
+            return {
+                "id": f"repo-sync:{payload.get('repo_slug', 'repo')}",
+                "capability_ids": capability_ids,
+            }
 
         product = payload.get("product", "PostgreSQL 16")
         connector = payload.get("connector", "pg-connector")

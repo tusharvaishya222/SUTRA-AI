@@ -2,6 +2,9 @@
 
 This plan guides building the complete Sutra prototype **100% locally in Mock Mode (`SUTRA_ENV=mock`)** with **\$0.00 Google Cloud spend**, proving every feature, security guardrail, test suite, and reviewer feedback gate before switching `SUTRA_ENV=hybrid` and `SUTRA_ENV=gcp`.
 
+> [!IMPORTANT]
+> **Gemini Enterprise, status quo (12 Dec 2026): not registered.** This design document describes the planned Gemini Enterprise app (SSO, workspace chat). No such app exists on the project yet, so every Gemini Enterprise box, flow and "live integration" mention below is planned, not running. What runs is listed in the README under *Real vs. Permanent Mock Integration Boundaries*.
+
 ---
 
 ## 1. Target Monorepo Directory Structure

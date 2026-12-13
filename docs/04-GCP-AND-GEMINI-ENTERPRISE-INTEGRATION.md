@@ -3,7 +3,7 @@
 This runbook details how to transition Sutra from **Mock Mode (`SUTRA_ENV=mock`)** to **Hybrid Validation (`SUTRA_ENV=hybrid`)** and **Full Google Cloud + Gemini Enterprise (`SUTRA_ENV=gcp`)** using your colleague's **\$100 GCP credits** and **Gemini Enterprise access**, while keeping total hackathon spend safely within **\$35–\$60**.
 
 > [!NOTE]
-> **Scope update (6 Dec 2026):** the submission uses **Gemini Live on Vertex AI**, Cloud Run hosting, and the **ADK Decision Agent deployed to Vertex AI Agent Engine** (section 6.2, run from your own project, not a colleague's). The agent reads its backend key from Secret Manager and stages through the bucket `sutra-artifacts-<project>`. **Gemini Enterprise registration (section 7) is not done:** the project has no Gemini Enterprise app. Cloud SQL, BigQuery and the other GCS uses below are **not** part of the submission. Check the deployed agent with `infra/scripts/agent-engine-smoke.py <reasoningEngines resource path>`. See also [06-GEMINI-LIVE-STATUS-M1-M2.md](06-GEMINI-LIVE-STATUS-M1-M2.md).
+> **Scope update (6 Dec 2026):** the submission uses **Gemini Live on Vertex AI**, Cloud Run hosting, and the **ADK Decision Agent deployed to Vertex AI Agent Engine** (section 6.2, run from your own project, not a colleague's). The agent reads its backend key from Secret Manager and stages through the bucket `sutra-artifacts-<project>`. **Gemini Enterprise registration (section 7) is not done; status quo on 12 Dec 2026 is still not registered:** the project has no Gemini Enterprise app, and section 7 is a plan, not a record of something done. Cloud SQL, BigQuery and the other GCS uses below are **not** part of the submission. Check the deployed agent with `infra/scripts/agent-engine-smoke.py <reasoningEngines resource path>`. See also [06-GEMINI-LIVE-STATUS-M1-M2.md](06-GEMINI-LIVE-STATUS-M1-M2.md).
 
 > [!IMPORTANT]
 > **Real vs. Permanent Mock Boundary in GCP:**
@@ -276,7 +276,7 @@ Have your colleague (or yourself if granted `roles/discoveryengine.admin`) perfo
 - **Hackathon Prototype Scope:** Gemini Enterprise connects directly to Sutra's Vertex AI Agent Engine, which resolves code truth from the synced **`openbao/openbao`** capability graph and routes Jira/Slack/CRM/Staging/Mailer actions to `sutra-mock-services`. Native Gemini Enterprise connectors (Jira, Confluence, Google Drive) remain a documented post-hackathon production extension with document-level ACLs, keeping proprietary source repositories accessible **only** to the offline Knowledge Builder service account.
 - **Hackathon Verification Inside Gemini Enterprise Chat:**
   1. Log in as a **Support tester** and ask: *"Is PostgreSQL 16 scram-sha-256 rotation supported for FinBank?"*
-     - Verify response cites `pg-connector v3.9` and `Jira PAM-4821` with **zero** `plugins/database/postgresql/scram/scram.go` or raw code snippets.
+     - Verify response cites `pg-connector v3.9` and `Jira PAM-4821 (mock)` with **zero** `plugins/database/postgresql/scram/scram.go` or raw code snippets.
   2. Log in as a **Core Dev tester** and ask the same question:
      - Verify response includes `plugins/database/postgresql/scram/scram.go:<line>`.
   3. Trigger *"Stage v3.9 and send compatibility brief to FinBank"* and verify Sutra demands explicit confirmation before executing against `sutra-mock-services`.

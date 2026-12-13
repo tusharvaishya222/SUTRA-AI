@@ -1,0 +1,19 @@
+{
+  "run_date": "2026-12-12",
+  "note": "Pipeline test on a synthetic corpus. The rules and the corpus mutator share an author, so F1 here is not an accuracy claim. Cost is an estimate. Produced by tests/benchmarks/test_fb02_pr_drift_scale.py.",
+  "mode": "mock_rules_on_synthetic_mutator_corpus",
+  "caveat": "detector rules and corpus mutator share an author; not a real-world accuracy claim",
+  "corpus_size": 100,
+  "tp": 35,
+  "fp": 0,
+  "tn": 65,
+  "fn": 0,
+  "precision": 1.0,
+  "recall": 1.0,
+  "f1": 1.0,
+  "fpr": 0.0,
+  "avg_cost_inr": 2.19,
+  "elapsed_sec": 0.1062,
+  "concurrent_webhooks_sent": 70,
+  "unique_drift_alerts_persisted": 15
+}

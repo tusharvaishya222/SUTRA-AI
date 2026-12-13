@@ -112,7 +112,7 @@ class SQLiteCapabilityStore:
 
                 CREATE TABLE IF NOT EXISTS review_queue (
                     id TEXT PRIMARY KEY,
-                    item_type TEXT NOT NULL CHECK (item_type IN ('pr_capability_update', 'field_voice_note')),
+                    item_type TEXT NOT NULL CHECK (item_type IN ('pr_capability_update', 'field_voice_note', 'repo_sync')),
                     payload_json TEXT NOT NULL,
                     submitted_by TEXT NOT NULL,
                     source_role TEXT NOT NULL,
@@ -166,6 +166,41 @@ class SQLiteCapabilityStore:
                 """
             )
             await conn.commit()
+            await self._allow_repo_sync_reviews(conn)
+
+    async def _allow_repo_sync_reviews(self, conn: aiosqlite.Connection) -> None:
+        """Rebuild review_queue once in a database made before repo_sync review items.
+
+        SQLite can't change a CHECK constraint in place, and INSERT OR IGNORE would
+        otherwise drop a repo_sync item without an error.
+        """
+        cursor = await conn.execute(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'review_queue'"
+        )
+        row = await cursor.fetchone()
+        if row is None or "repo_sync" in (row[0] or ""):
+            return
+        await conn.executescript(
+            """
+            BEGIN;
+            ALTER TABLE review_queue RENAME TO review_queue_old;
+            CREATE TABLE review_queue (
+                id TEXT PRIMARY KEY,
+                item_type TEXT NOT NULL CHECK (item_type IN ('pr_capability_update', 'field_voice_note', 'repo_sync')),
+                payload_json TEXT NOT NULL,
+                submitted_by TEXT NOT NULL,
+                source_role TEXT NOT NULL,
+                trust_score REAL NOT NULL,
+                status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),
+                reviewed_by TEXT,
+                reviewed_at TEXT
+            );
+            INSERT INTO review_queue SELECT * FROM review_queue_old;
+            DROP TABLE review_queue_old;
+            CREATE INDEX IF NOT EXISTS idx_review_status ON review_queue (status);
+            COMMIT;
+            """
+        )
 
     async def upsert_capability(self, record: dict[str, Any]) -> None:
         async with self._connect() as conn:

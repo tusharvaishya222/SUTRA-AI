@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import re
 from datetime import UTC, datetime
 from pathlib import Path
@@ -24,6 +25,25 @@ _DIFF_FILE_RE = re.compile(r"^diff --git a/(\S+) b/(\S+)", re.MULTILINE)
 # Anything that could write to a remote, or create local commits/tags that might later be
 # pushed, is refused here so no code path can touch upstream code, CODEOWNERS or maintainers.
 READ_ONLY_GIT_SUBCOMMANDS = frozenset({"clone", "fetch", "pull"})
+
+
+# The one repository whose synced records are approved without review (the demo's source).
+CANONICAL_DEMO_REPO = "openbao/openbao"
+
+
+def _as_pending_fork_record(cap: dict[str, Any], repo_slug: str) -> dict[str, Any]:
+    """Turn an OpenBao-shaped record from another repo into its own pending record.
+
+    The id gets a per-repo prefix so a fork never overwrites the approved demo records.
+    """
+    safe = re.sub(r"[^a-z0-9]+", "-", repo_slug.lower()).strip("-")
+    record = dict(cap)
+    record["id"] = f"fork-{safe}-{cap['id']}"
+    record["release_citation"] = f"{cap['release_citation']} ({repo_slug} sync, pending review)"
+    record["trust_score"] = 0.5
+    record["review_status"] = "pending"
+    record["approved_by"] = None
+    return record
 
 
 class UpstreamWriteRefusedError(PermissionError):
@@ -223,7 +243,7 @@ class GitHubRepoSyncService:
                     "repo": repo_slug,
                     "branch": branch,
                     "file": rel,
-                    "release_citation": f"{repo_slug} ({branch}) verified code sync",
+                    "release_citation": f"{repo_slug} ({branch}) code sync, pending review",
                 },
             )
             if idx <= 20:
@@ -238,16 +258,18 @@ class GitHubRepoSyncService:
                         "auth_mode": "verified_source",
                         "config_constraints_json": {"source_ext": file_path.suffix},
                         "status": "supported",
-                        "release_citation": f"{repo_slug} ({branch}) verified code sync",
+                        "release_citation": f"{repo_slug} ({branch}) code sync, pending review",
                         "code_provenance_json": {
                             "repo": repo_slug,
                             "file": rel,
                             "line": 1,
                             "symbol": file_path.stem,
                         },
-                        "trust_score": 0.95,
-                        "review_status": "approved",
-                        "approved_by": "github-sync",
+                        # A file existing in a synced repo says nothing about what is supported:
+                        # these records stay out of answers until a person approves them.
+                        "trust_score": 0.5,
+                        "review_status": "pending",
+                        "approved_by": None,
                         "updated_at": now,
                     }
                 )
@@ -259,12 +281,18 @@ class GitHubRepoSyncService:
         repo_url: str,
         branch: str = "main",
         skip_network: bool = False,
+        submitted_by: str = "system",
+        source_role: str = "core_dev",
     ) -> dict[str, Any]:
-        """Validate, sync/pull, and re-index a GitHub repository into Sutra."""
+        """Validate, sync/pull, and re-index a GitHub repository into Sutra.
+
+        Records from an ad-hoc repo stay pending, and the sync puts one item in the
+        security lead's review queue; approving it makes those records count.
+        """
         repo_slug, canonical_url = validate_github_repo_url(repo_url)
         clean_branch = re.sub(r"[^A-Za-z0-9_./-]", "", branch.strip()) or "main"
 
-        if repo_slug.lower() == "openbao/openbao":
+        if repo_slug.lower() == CANONICAL_DEMO_REPO:
             target_dir = self.default_repo_dir
             if not skip_network and (target_dir / ".git").is_dir():
                 await self._run_git(
@@ -322,6 +350,10 @@ class GitHubRepoSyncService:
                 prov = dict(cap.get("code_provenance_json") or {})
                 prov["repo"] = repo_slug
                 cap["code_provenance_json"] = prov
+            if repo_slug.lower() != CANONICAL_DEMO_REPO:
+                # A fork or copy of OpenBao under another name is someone's own code, not the
+                # demo's source of truth: keep its records separate and waiting for review.
+                capabilities = [_as_pending_fork_record(cap, repo_slug) for cap in capabilities]
             synced_files = len(scanner.discover_database_plugins()) + len(
                 scanner.discover_ssh_files()
             ) + len(scanner.discover_doc_paths())
@@ -332,6 +364,14 @@ class GitHubRepoSyncService:
 
         for cap in capabilities:
             await self.store.upsert_capability(cap)
+
+        review_item_id = await self._queue_sync_review(
+            repo_slug,
+            clean_branch,
+            [cap for cap in capabilities if cap.get("review_status") == "pending"],
+            submitted_by=submitted_by,
+            source_role=source_role,
+        )
 
         codeowners_path = target_dir / "CODEOWNERS"
         if codeowners_path.is_file():
@@ -351,4 +391,57 @@ class GitHubRepoSyncService:
         self.local_path = target_dir
         self.codeowners_rules_count = len(self.codeowners.rules)
 
-        return self.get_status(include_local_path=True)
+        status = self.get_status(include_local_path=True)
+        status["review_item_id"] = review_item_id
+        return status
+
+    async def _queue_sync_review(
+        self,
+        repo_slug: str,
+        branch: str,
+        pending: list[dict[str, Any]],
+        *,
+        submitted_by: str,
+        source_role: str,
+    ) -> str | None:
+        """Put one review item for this sync in the security lead's queue.
+
+        A repeat sync of the same repo and branch while an item still waits updates
+        nothing new: the waiting item already covers those record ids.
+        """
+        if not pending:
+            return None
+        capability_ids = [cap["id"] for cap in pending]
+        # Where each record lives, so approval can find it again (product and key differ
+        # between a generic repo's records and an OpenBao fork's).
+        lookups = sorted({(str(cap["product"]), str(cap["capability_key"])) for cap in pending})
+        for item in await self.store.list_review_items(status="pending"):
+            if item.get("item_type") != "repo_sync":
+                continue
+            raw = item.get("payload_json")
+            payload = json.loads(raw) if isinstance(raw, str) else dict(raw or {})
+            if (
+                payload.get("repo_slug") == repo_slug
+                and payload.get("branch") == branch
+                and set(capability_ids) <= set(payload.get("capability_ids") or [])
+            ):
+                return str(item["id"])
+        return await self.store.enqueue_review_item(
+            {
+                "item_type": "repo_sync",
+                "payload_json": {
+                    "repo_slug": repo_slug,
+                    "branch": branch,
+                    "capability_ids": capability_ids,
+                    "lookups": [list(pair) for pair in lookups],
+                    "summary": (
+                        f"Code sync of {repo_slug} ({branch}): {len(capability_ids)} records "
+                        "would count as evidence in answers once approved."
+                    ),
+                },
+                "submitted_by": submitted_by,
+                "source_role": source_role,
+                "trust_score": 0.5,
+                "status": "pending",
+            }
+        )

@@ -52,6 +52,55 @@ def _squash(value: str) -> str:
     return "".join(ch for ch in value.lower() if ch.isalnum())
 
 
+# Jira caveats come from the synthetic stand-in fixtures, never a real Jira; every caveat used as
+# evidence says so, so a caller never mistakes it for a real ticket.
+STAND_IN_TICKET_SOURCE = "stand-in Jira ticket (mock data)"
+
+
+def stand_in_ticket_citation(ticket_id: str) -> str:
+    """Cite a Jira ticket from the fixtures. Every ticket there is a stand-in, so say so."""
+    return f"Jira {ticket_id} (mock)"
+
+_GENERIC_AUTH_MODES = frozenset({"", "default", "unknown"})
+
+
+def _relevant_caveats(
+    caveats: list[dict[str, Any]], capability_key: str, auth_mode: str | None
+) -> list[dict[str, Any]]:
+    """Caveats that are about this exact ask, not just the same product.
+
+    A caveat counts only when its public summary names the asked auth mode, or, when no
+    specific auth mode was asked, the asked capability. So "PostgreSQL 16 reconcile with
+    tls_verify" picks PAM-4890 (reconciliation with TLS verify-full) but not PAM-4821 (SCRAM).
+    """
+    mode = _squash(auth_mode or "")
+    hints = _KEY_HINTS.get(capability_key, ())
+    picked: list[dict[str, Any]] = []
+    for cav in caveats:
+        summary = _squash(str(cav.get("summary_public") or ""))
+        if mode and (auth_mode or "").lower() not in _GENERIC_AUTH_MODES:
+            hit = mode in summary
+            if hit and hints:
+                hit = any(h in summary for h in hints)
+        else:
+            hit = bool(hints) and any(h in summary for h in hints)
+        if hit:
+            picked.append(cav)
+    return picked
+
+
+def _caveat_evidence(caveats: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [
+        {
+            "ticket_id": cav["ticket_id"],
+            "summary_public": cav["summary_public"],
+            "fixed_in_version": cav.get("fixed_in_version"),
+            "source": STAND_IN_TICKET_SOURCE,
+        }
+        for cav in caveats
+    ]
+
+
 def _canonical_capability_args(
     product: str, capability_key: str, auth_mode: str | None, connector: str | None
 ) -> dict[str, Any]:
@@ -177,6 +226,19 @@ class SutraToolkit:
         projected_scan = project_repo_scan(raw_scan, self.user_ctx)
 
         if not projected_caps:
+            # A stand-in ticket about this exact ask is a known caveat worth saying, but it is
+            # not proof of support: the answer stays unverified and the RFE is still offered.
+            known = _caveat_evidence(
+                _relevant_caveats(projected_cavs, capability_key, auth_mode)
+            )
+            caveat_note = (
+                " A stand-in Jira ticket (mock data) records a known caveat for this ask: mention "
+                "it as a known caveat with its ticket ID and say the ticket is mock data. It does "
+                "not confirm support."
+                if known
+                else ""
+            )
+            caveat_citations = [stand_in_ticket_citation(k["ticket_id"]) for k in known]
             if raw_scan["evidence_found"]:
                 # Keyword mentions are a lead, not a verdict: support stays unconfirmed and the
                 # caller is still offered an RFE to the code owner.
@@ -188,7 +250,7 @@ class SutraToolkit:
                 await self._emit(
                     {
                         "type": "proof.citation",
-                        "citations": projected_scan["citations"],
+                        "citations": [*caveat_citations, *projected_scan["citations"]][:3],
                         "provenance_dev": dev_prov,
                         "role_safe": True,
                     }
@@ -201,28 +263,40 @@ class SutraToolkit:
                         f"({projected_scan['repo_slug']}) mentions these terms, but mentions do not "
                         "confirm support. Say support could not be verified, never that it is "
                         "supported or unsupported, and offer to file an RFE with the code owner."
+                        + caveat_note
                     ),
                     "repo_scan": projected_scan,
                     "capabilities": [],
                     "caveats": projected_cavs,
+                    "known_caveats": known,
                 }
+            if known:
+                await self._emit(
+                    {
+                        "type": "proof.citation",
+                        "citations": caveat_citations[:3],
+                        "provenance_dev": [],
+                        "role_safe": True,
+                    }
+                )
             return {
                 "status": "unverified",
                 "message": (
                     f"No matching evidence was found in the capability graph or synced repository "
                     f"({projected_scan['repo_slug']}, {projected_scan['files_scanned']} files scanned). "
-                    "Compatibility is unknown; support could not be verified."
+                    "Compatibility is unknown; support could not be verified." + caveat_note
                 ),
                 "repo_scan": projected_scan,
                 "capabilities": [],
                 "caveats": projected_cavs,
+                "known_caveats": known,
             }
 
         supported_versions = [
             c["connector_version"] for c in projected_caps if c["status"] == "supported"
         ]
         citations = [c["release_citation"] for c in projected_caps if c["status"] == "supported"]
-        citations += [f"Jira {cav['ticket_id']}" for cav in projected_cavs]
+        citations += [stand_in_ticket_citation(cav["ticket_id"]) for cav in projected_cavs]
         provenance = [
             c["code_provenance"]["file_line"]
             for c in projected_caps
@@ -592,7 +666,13 @@ class SutraToolkit:
             requester=self.user_ctx.user_id,
             idempotency_key=audit_ref,
         )
-        return {"ok": True, "audit_ref": audit_ref, "ticket": ticket}
+        return {
+            "ok": True,
+            "audit_ref": audit_ref,
+            "ticket": ticket,
+            # The RFE lands in the mock Jira service, so the spoken ID must say so.
+            "ticket_label": f"{ticket.get('ticket_id', 'RFE')} (mock)",
+        }
 
     async def execute_confirmed_action(self, action_id: str) -> dict[str, Any]:
         """Execute a previously proposed action, only after the user confirmed it aloud.

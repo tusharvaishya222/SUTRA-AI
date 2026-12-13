@@ -277,3 +277,214 @@ async def test_gemini_vertex_generate_grounded_reply_and_fallback() -> None:
     )
     assert "acme/auth-service" in fallback
     assert "1 code and 1 doc" in fallback
+
+
+async def test_generic_repo_sync_records_start_pending_review(tmp_path: Path) -> None:
+    """Plan item 6: one developer's ad-hoc sync must not add approved 'truth' for everyone."""
+    db_file = tmp_path / "pending.db"
+    container = build_container(
+        settings=Settings(sutra_env="mock", database_url=str(db_file)),
+        db_path=db_file,
+        artifact_dir=tmp_path / "artifacts",
+        repo_dir=OPENBAO_DIR,
+    )
+    await container.store.initialize()
+    container.repo_sync.cache_root = tmp_path / "synced"
+    repo_dir = container.repo_sync.cache_root / "acme__auth-service"
+    (repo_dir / "src").mkdir(parents=True)
+    (repo_dir / "src" / "oauth.py").write_text("def verify_pkce() -> bool:\n    return True\n")
+
+    status = await container.repo_sync.sync_repo(
+        repo_url="https://github.com/acme/auth-service", skip_network=True
+    )
+    assert status["capabilities_count"] == 1
+
+    approved = await container.store.lookup_capability(
+        product="acme/auth-service", capability_key="repo_code_truth", approved_only=True
+    )
+    assert approved == []
+    pending = await container.store.lookup_capability(
+        product="acme/auth-service", capability_key="repo_code_truth", approved_only=False
+    )
+    assert [r["review_status"] for r in pending] == ["pending"]
+    assert pending[0]["approved_by"] is None
+    assert "pending review" in pending[0]["release_citation"]
+
+
+async def _synced_acme_container(tmp_path: Path, name: str):
+    db_file = tmp_path / f"{name}.db"
+    container = build_container(
+        settings=Settings(sutra_env="mock", database_url=str(db_file)),
+        db_path=db_file,
+        artifact_dir=tmp_path / "artifacts",
+        repo_dir=OPENBAO_DIR,
+    )
+    await container.store.initialize()
+    container.repo_sync.cache_root = tmp_path / "synced"
+    repo_dir = container.repo_sync.cache_root / "acme__auth-service"
+    (repo_dir / "src").mkdir(parents=True)
+    (repo_dir / "src" / "oauth.py").write_text("def verify_pkce() -> bool:\n    return True\n")
+    status = await container.repo_sync.sync_repo(
+        repo_url="https://github.com/acme/auth-service",
+        skip_network=True,
+        submitted_by="dev-1",
+        source_role="core_dev",
+    )
+    return container, status
+
+
+async def test_repo_sync_queues_one_review_item_and_approval_makes_it_count(
+    tmp_path: Path,
+) -> None:
+    container, status = await _synced_acme_container(tmp_path, "approve")
+    items = [
+        i
+        for i in await container.store.list_review_items(status="pending")
+        if i["item_type"] == "repo_sync"
+    ]
+    assert len(items) == 1
+    assert status["review_item_id"] == items[0]["id"]
+    assert items[0]["submitted_by"] == "dev-1"
+
+    # Syncing again while the item waits adds no second item.
+    again = await container.repo_sync.sync_repo(
+        repo_url="https://github.com/acme/auth-service", skip_network=True
+    )
+    assert again["review_item_id"] == items[0]["id"]
+    assert len(
+        [
+            i
+            for i in await container.store.list_review_items(status="pending")
+            if i["item_type"] == "repo_sync"
+        ]
+    ) == 1
+
+    item = await container.store.approve_review_item(items[0]["id"], reviewer="lead-1")
+    promoted = await container.knowledge_builder.promote_review_item(item, approver="lead-1")
+    assert len(promoted["capability_ids"]) == 1
+    approved = await container.store.lookup_capability(
+        product="acme/auth-service", capability_key="repo_code_truth", approved_only=True
+    )
+    assert [r["approved_by"] for r in approved] == ["lead-1"]
+    assert "approved" in approved[0]["release_citation"]
+
+
+async def test_rejected_repo_sync_stays_out_of_answers(tmp_path: Path) -> None:
+    container, status = await _synced_acme_container(tmp_path, "reject")
+    item = await container.store.approve_review_item(
+        status["review_item_id"], reviewer="lead-1", approved=False
+    )
+    changed = await container.knowledge_builder.reject_review_item(item, reviewer="lead-1")
+    assert len(changed) == 1
+    assert (
+        await container.store.lookup_capability(
+            product="acme/auth-service", capability_key="repo_code_truth", approved_only=True
+        )
+        == []
+    )
+    rows = await container.store.lookup_capability(
+        product="acme/auth-service", capability_key="repo_code_truth", approved_only=False
+    )
+    assert [r["review_status"] for r in rows] == ["rejected"]
+
+
+async def test_openbao_sync_queues_no_review_item(tmp_path: Path) -> None:
+    db_file = tmp_path / "openbao.db"
+    container = build_container(
+        settings=Settings(sutra_env="mock", database_url=str(db_file)),
+        db_path=db_file,
+        artifact_dir=tmp_path / "artifacts",
+        repo_dir=OPENBAO_DIR,
+    )
+    await container.store.initialize()
+    status = await container.repo_sync.sync_repo(
+        repo_url="https://github.com/openbao/openbao", skip_network=True
+    )
+    assert status["review_item_id"] is None
+
+
+async def test_old_sqlite_review_queue_is_rebuilt_to_take_repo_sync_items(tmp_path: Path) -> None:
+    import sqlite3
+
+    from app.adapters.mock.sqlite_store import SQLiteCapabilityStore
+
+    db_file = tmp_path / "old.db"
+    conn = sqlite3.connect(db_file)
+    conn.executescript(
+        """
+        CREATE TABLE review_queue (
+            id TEXT PRIMARY KEY,
+            item_type TEXT NOT NULL CHECK (item_type IN ('pr_capability_update', 'field_voice_note')),
+            payload_json TEXT NOT NULL,
+            submitted_by TEXT NOT NULL,
+            source_role TEXT NOT NULL,
+            trust_score REAL NOT NULL,
+            status TEXT NOT NULL DEFAULT 'pending',
+            reviewed_by TEXT,
+            reviewed_at TEXT
+        );
+        INSERT INTO review_queue VALUES ('rev-old', 'field_voice_note', '{}', 'u', 'support_engineer', 0.85, 'pending', NULL, NULL);
+        """
+    )
+    conn.commit()
+    conn.close()
+
+    store = SQLiteCapabilityStore(str(db_file))
+    await store.initialize()
+    new_id = await store.enqueue_review_item(
+        {
+            "item_type": "repo_sync",
+            "payload_json": {"repo_slug": "acme/x"},
+            "submitted_by": "dev-1",
+            "source_role": "core_dev",
+        }
+    )
+    ids = {i["id"] for i in await store.list_review_items()}
+    assert ids == {"rev-old", new_id}
+
+
+async def test_openbao_fork_under_another_name_waits_for_review(tmp_path: Path) -> None:
+    """Only the canonical demo repo is auto-approved; a fork's records never replace it."""
+    if not (OPENBAO_DIR / "CODEOWNERS").is_file():
+        pytest.skip("openbao checkout not present")
+    db_file = tmp_path / "fork.db"
+    container = build_container(
+        settings=Settings(sutra_env="mock", database_url=str(db_file)),
+        db_path=db_file,
+        artifact_dir=tmp_path / "artifacts",
+        repo_dir=OPENBAO_DIR,
+    )
+    await container.store.initialize()
+    await container.repo_sync.sync_repo(
+        repo_url="https://github.com/openbao/openbao", skip_network=True
+    )
+    canonical = await container.store.lookup_capability(
+        product="PostgreSQL 16", capability_key="rotate_password", approved_only=True
+    )
+    assert canonical
+
+    container.repo_sync.cache_root = tmp_path / "synced"
+    container.repo_sync.cache_root.mkdir()
+    (container.repo_sync.cache_root / "acme__openbao").symlink_to(OPENBAO_DIR)
+    status = await container.repo_sync.sync_repo(
+        repo_url="https://github.com/acme/openbao", skip_network=True
+    )
+    assert status["review_item_id"] is not None
+
+    approved_after = await container.store.lookup_capability(
+        product="PostgreSQL 16", capability_key="rotate_password", approved_only=True
+    )
+    assert {r["id"] for r in approved_after} == {r["id"] for r in canonical}
+    everything = await container.store.lookup_capability(
+        product="PostgreSQL 16", capability_key="rotate_password", approved_only=False
+    )
+    fork_rows = [r for r in everything if r["id"].startswith("fork-acme-openbao-")]
+    assert fork_rows and all(r["review_status"] == "pending" for r in fork_rows)
+
+    item = await container.store.approve_review_item(status["review_item_id"], reviewer="lead-1")
+    promoted = await container.knowledge_builder.promote_review_item(item, approver="lead-1")
+    assert set(promoted["capability_ids"]) >= {r["id"] for r in fork_rows}
+    now_approved = await container.store.lookup_capability(
+        product="PostgreSQL 16", capability_key="rotate_password", approved_only=True
+    )
+    assert {r["id"] for r in fork_rows} <= {r["id"] for r in now_approved}

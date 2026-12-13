@@ -7,7 +7,7 @@ import uuid
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
-from app.agent.tools import SutraToolkit
+from app.agent.tools import SutraToolkit, stand_in_ticket_citation
 from app.core.audio import synthesize_pcm16_speech_cadence
 from app.core.auth import UserContext
 from app.core.confirmation import (
@@ -382,6 +382,8 @@ class MockLiveVoiceProvider:
                         fl = m.get("file_line")
                         if fl and fl not in provenance_dev:
                             provenance_dev.append(fl)
+            known_caveats = list(cap_res.get("known_caveats") or [])
+            citations = [stand_in_ticket_citation(k["ticket_id"]) for k in known_caveats] + citations
             owner_res = await toolkit.find_code_owner(entities["connector"])
             tool_calls += 1
             owner_handle = owner_res["primary_owner"]
@@ -419,6 +421,7 @@ class MockLiveVoiceProvider:
                     "product": entities["product"],
                     "auth_mode": entities.get("auth_mode") or "",
                     "repo_scan": cap_res.get("repo_scan"),
+                    "known_caveats": known_caveats,
                     "citations": citations,
                     "provenance_dev": provenance_dev[:3] if user_ctx.can_view_code_provenance else [],
                 },
@@ -440,7 +443,7 @@ class MockLiveVoiceProvider:
                         if fl and fl not in provenance_dev:
                             provenance_dev.append(fl)
             for cav in cap_res.get("caveats", []):
-                citations.append(f"Jira {cav['ticket_id']}")
+                citations.append(stand_in_ticket_citation(cav["ticket_id"]))
             citations = list(dict.fromkeys(citations))[:3]
 
             needs_upgrade = bool(

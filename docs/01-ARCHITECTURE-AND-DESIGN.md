@@ -2,6 +2,9 @@
 
 This document defines Sutra's end-to-end architecture, hexagonal ports/adapters (`SUTRA_ENV=mock|hybrid|gcp`), relational & vector schemas, two-layer RBAC/ACL defense, spoken read-back confirmation state machine, bidirectional WebSocket PCM protocol, and exact contracts for all 8 ADK tools.
 
+> [!IMPORTANT]
+> **Gemini Enterprise, status quo (12 Dec 2026): not registered.** This design document describes the planned Gemini Enterprise app (SSO, workspace chat). No such app exists on the project yet, so every Gemini Enterprise box, flow and "live integration" mention below is planned, not running. What runs is listed in the README under *Real vs. Permanent Mock Integration Boundaries*.
+
 ---
 
 ## 1. High-Level System Architecture

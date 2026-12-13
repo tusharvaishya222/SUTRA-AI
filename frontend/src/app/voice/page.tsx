@@ -40,6 +40,7 @@ export default function VoicePage() {
   const pendingProofRef = useRef<{ citations: string[]; provenance_dev: string[] } | null>(null);
   const lastSpeakerRef = useRef<string | null>(null);
   const [ttfaMs, setTtfaMs] = useState<number | null>(null);
+  const [toolMs, setToolMs] = useState<number | null>(null);
   const [bargeInMs, setBargeInMs] = useState<number | null>(null);
   const [voiceMode, setVoiceMode] = useState<string>("text_engine");
   // Read inside the socket callback, which is created once per connection.
@@ -239,6 +240,7 @@ export default function VoicePage() {
       }
       if (event.type === "metrics.turn") {
         setTtfaMs(event.ttfa_ms);
+        setToolMs(event.breakdown ? event.breakdown.tool_ms_total : null);
       }
     },
     [pushSystem, stopThinking],
@@ -445,6 +447,7 @@ export default function VoicePage() {
               {ttfaMs !== null && (
                 <span data-testid="ttfa-badge" className="tabular-nums">
                   Answered in {(ttfaMs / 1000).toFixed(1)} s
+                  {toolMs !== null && toolMs > 0 && <> (tools {(toolMs / 1000).toFixed(1)} s)</>}
                 </span>
               )}
               {bargeInMs !== null && (

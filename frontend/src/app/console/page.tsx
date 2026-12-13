@@ -100,7 +100,9 @@ export default function ConsolePage() {
       );
       setRepoStatus(synced);
       setStatusMessage(
-        `Synced ${synced.repo_slug} (${synced.capabilities_count} capabilities indexed).`
+        synced.review_item_id
+          ? `Synced ${synced.repo_slug}. Its ${synced.capabilities_count} records wait in the review queue until a security lead approves them.`
+          : `Synced ${synced.repo_slug} (${synced.capabilities_count} capabilities indexed).`
       );
       await loadAll();
     } catch (err) {

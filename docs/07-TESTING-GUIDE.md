@@ -1,4 +1,4 @@
-# 07 — Testing Guide (offline, local Gemini Live, 7-case check, hosted link)
+# 07 — Testing Guide (offline, local Gemini Live, 8-case check, hosted link)
 
 This guide covers every test, what it costs, and how to read the result. The levels go from free to paid:
 
@@ -6,7 +6,7 @@ This guide covers every test, what it costs, and how to read the result. The lev
 | :--- | :--- | :--- | :--- |
 | **A. Offline suites** | Logic, gate, barge-in, bounded sessions, hosting guards, UI | none | no |
 | **B. Hosted-mode smoke on localhost** | The single-origin build (static UI + API + WSS) works before it is deployed | none (Live off) | no |
-| **C. 7-case Live check** (`scripts/live-cases.py`) | Gemini Live answers correctly across tenants and products, not only the PG 16 story | **1 Live session** (about 3–4 min) | yes |
+| **C. 8-case Live check** (`scripts/live-cases.py`) | Gemini Live answers correctly across tenants and products, not only the PG 16 story | **1 Live session** (about 3–4 min) | yes |
 | **D. Live rehearsal with a mic** (`scripts/start-rehearsal.ps1`) | Native audio in and out, barge-in, spoken "haan / nahi", one real staged action | 1 to 3 Live sessions | yes |
 | **E. Hosted link checks** (after M3 deploy) | The reviewer link works from a clean browser, and idle traffic costs nothing | 0 for checks 1–6, 1 session per voice test | deploy approval |
 
@@ -102,12 +102,14 @@ Result on 6 Dec 2026 (with the access code that has since been removed): all row
 
 ---
 
-## C. 7-case multi-scenario Live check (1 Live session)
+## C. 8-case multi-scenario Live check (1 Live session)
 
-Seven typed questions in **one** Gemini Live session. They cover five products and four tenants, and all three outcomes:
+Eight typed questions in **one** Gemini Live session. They cover five products and four tenants, and all three outcomes:
 - supported now;
 - needs an upgrade;
 - not in the catalog, so unverified and offered as an RFE.
+
+> **12 Dec 2026:** case C8 (CockroachDB, no evidence anywhere) was added. It passes only if the agent says support could not be verified **and** actually files the RFE proposal (an `action.proposal` event), not just offers it out loud. C8 has **not been run on Gemini Live yet**; the 7/7 result below is from the seven earlier cases.
 
 It never confirms an action, so nothing is staged, sent or filed.
 
@@ -123,7 +125,7 @@ $env:GOOGLE_CLOUD_LOCATION="us-central1"; $env:GEMINI_LIVE_MODEL="gemini-3.8-liv
 $env:TEXT_LLM_PROVIDER="local"; $env:MAX_LIVE_SESSIONS="1"; $env:MAX_VOICE_SESSION_SEC="300"
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 
-# Terminal 3: run it (exit code 0 = 7/7)
+# Terminal 3: run it (exit code 0 = 8/8)
 backend\.venv\Scripts\python.exe scripts\live-cases.py benchmarks\output\live-cases-<date>
 ```
 

@@ -69,6 +69,21 @@ def _compose_needs_upgrade(facts: dict[str, Any], lang: str) -> str:
     )
 
 
+def _caveat_prefix(facts: dict[str, Any], lang: str) -> str:
+    """A known caveat from a stand-in ticket, said as mock data and never as proof of support."""
+    known = [k for k in (facts.get("known_caveats") or []) if k.get("ticket_id")]
+    if not known:
+        return ""
+    cav = known[0]
+    ticket = str(cav["ticket_id"])
+    summary = str(cav.get("summary_public") or "").strip().rstrip(".")
+    if lang == "hi":
+        return f"टिकट {ticket} (mock data) में एक known caveat है: {summary}। "
+    if lang == "en":
+        return f"There's a known caveat from ticket {ticket} (mock data): {summary}. "
+    return f"Ticket {ticket} (mock data) mein ek known caveat hai: {summary}. "
+
+
 def _compose_repo_matched(facts: dict[str, Any], lang: str) -> str:
     """Keyword mentions in the repo are a lead, not proof: say so and offer the RFE."""
     scan = facts.get("repo_scan") or {}
@@ -148,10 +163,10 @@ def _compose_action_executed(facts: dict[str, Any], lang: str) -> str:
         return f"Ho gaya. Staging par{ver_note} lag gaya aur brief {brief_id} email kar diya."
     if ticket_id:
         if lang == "hi":
-            return f"हो गया। RFE ticket {ticket_id} बना दिया गया है।"
+            return f"हो गया। RFE ticket {ticket_id} (mock) बना दिया गया है।"
         if lang == "en":
-            return f"Done. Filed RFE ticket {ticket_id}."
-        return f"Ho gaya. RFE ticket {ticket_id} file kar diya."
+            return f"Done. Filed RFE ticket {ticket_id} (mock)."
+        return f"Ho gaya. RFE ticket {ticket_id} (mock) file kar diya."
     if staged_ver:
         if lang == "hi":
             return f"हो गया। Staging पर {staged_ver} stage कर दिया गया है।"
@@ -175,9 +190,9 @@ def compose_grounded_reply(facts: dict[str, Any], language: str = "en") -> str:
     if outcome == "needs_upgrade":
         return _compose_needs_upgrade(facts, lang)
     if outcome == "repo_matched":
-        return _compose_repo_matched(facts, lang)
+        return _caveat_prefix(facts, lang) + _compose_repo_matched(facts, lang)
     if outcome == "unverified":
-        return _compose_unverified(facts, lang)
+        return _caveat_prefix(facts, lang) + _compose_unverified(facts, lang)
     if outcome == "action_executed":
         return _compose_action_executed(facts, lang)
     if outcome == "ambiguous_product":
