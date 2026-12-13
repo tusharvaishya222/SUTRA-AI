@@ -15,6 +15,22 @@ def test_developer_role_may_hear_file_and_line() -> None:
     assert "Never read code itself" in agent.instruction
 
 
+def test_developer_code_location_questions_call_scan_repo() -> None:
+    """13 Dec mic recording: a core developer asked where the SCRAM fix lives in the code and
+    Sutra answered from capability_lookup alone, with no file:line. Code-location questions
+    from a code-visible role must go through scan_repo first."""
+    agent = build_sutra_agent(
+        [], model="gemini-test", tenant_id="finbank", caller_role="core_dev", caller_sees_code=True
+    )
+    text = " ".join(agent.instruction.split())
+    assert "where something is implemented or fixed in the code" in text
+    assert "call `scan_repo`" in text
+    support = build_sutra_agent(
+        [], model="gemini-test", caller_role="support_engineer", caller_sees_code=False
+    )
+    assert "where something is implemented or fixed in the code" not in support.instruction
+
+
 def test_support_role_never_hears_file_paths() -> None:
     agent = build_sutra_agent(
         [],

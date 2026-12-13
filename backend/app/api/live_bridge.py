@@ -29,6 +29,7 @@ from app.core.confirmation import (
     is_new_request,
 )
 from app.core.dlp import enforce_dlp
+from app.core.hinglish_script import romanize_hinglish
 from app.core.replies import UNVERIFIED_HINGLISH_LINE
 from app.core.telemetry import estimate_turn_cost_inr
 
@@ -652,12 +653,16 @@ class LiveVoiceBridge:
         if not text:
             return
         self._new_user_turn()
-        await self._send({"type": "transcript.final", "speaker": "user", "text": text})
+        # The recogniser may spell Hinglish in Devanagari: show it in Latin script. The yes/no
+        # gate still reads the original words (it matches Devanagari too).
+        await self._send(
+            {"type": "transcript.final", "speaker": "user", "text": romanize_hinglish(text)}
+        )
         await self._apply_user_decision(text, confidence=0.95)
 
     async def _flush_agent(self, text: str) -> None:
         self._agent_partial.clear()
-        text = _META_COMMENT.sub("", text).strip()
+        text = romanize_hinglish(_META_COMMENT.sub("", text)).strip()
         if not text:
             return
         # Post-LLM DLP on the displayed transcript (audio is protected upstream by the

@@ -15,15 +15,16 @@
  * DEMO_TYPE=1 types every line itself and shows everything on the desktop (dry run).
  * Run via: powershell -File scripts/record-demo.ps1
  */
-import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import http from "node:http";
 import { expect, test, type Page } from "@playwright/test";
 
 const TYPE_ALL = process.env.DEMO_TYPE === "1";
 const REHEARSE = process.env.DEMO_REHEARSE === "1";
 const PHONE_PROMPTER = !TYPE_ALL || REHEARSE;
-/** How long to listen for the spoken line before typing it instead. */
+/** Shortest time to listen for a spoken line before the phone asks for it again. */
 const SPEAK_TIMEOUT_MS = Number(process.env.DEMO_SPEAK_TIMEOUT_MS ?? 9_000);
 const REPLY_TIMEOUT_MS = 25_000;
 /** Let Sutra talk at most this long after its answer is on screen before moving on. */
@@ -46,23 +47,41 @@ function note(line: string) {
   console.log(`   ${secs}s ${line}`);
 }
 
-function openInDefaultBrowser(url: string) {
-  if (process.platform === "win32") {
-    try {
-      // Expand the URL after cmd parses operators so query strings stay intact.
-      const options = {
-        env: { ...process.env, DEMO_JIRA_BROWSER_URL: url },
-        stdio: "ignore" as const,
-        windowsHide: true,
-        windowsVerbatimArguments: true,
-        timeout: 5000,
-      };
-      execFileSync("cmd", ["/d", "/v:on", "/c", "start", '""', '"!DEMO_JIRA_BROWSER_URL!"'], options);
-    } catch {
-      note("Jira: could not open the default browser; continuing");
-    }
-  } else {
-    note("Jira: opening in the default browser is only supported on Windows; continuing");
+/** Chrome on this machine: the user's own install, never another browser. */
+function findChrome(): string | null {
+  const roots = [process.env["ProgramFiles"], process.env["ProgramFiles(x86)"], process.env["LOCALAPPDATA"]];
+  for (const root of roots) {
+    if (!root) continue;
+    const exe = join(root, "Google", "Chrome", "Application", "chrome.exe");
+    if (existsSync(exe)) return exe;
+  }
+  return null;
+}
+
+/**
+ * Opens a Jira page in the user's own Chrome, in the profile it last used (signed in there).
+ * The first page gets a separate new normal window; later pages open as tabs in that window,
+ * the profile's most recently opened one. The Playwright window and the user's existing
+ * windows are left as they are. Chrome only: if it isn't installed, the scene goes on without it.
+ */
+let jiraWindowOpened = false;
+function openInUserChrome(url: string) {
+  const chrome = process.platform === "win32" ? findChrome() : null;
+  if (!chrome) {
+    note("Jira: Chrome not found (Windows Chrome only); continuing");
+    return;
+  }
+  try {
+    const args = jiraWindowOpened ? [url] : ["--new-window", url];
+    // No --user-data-dir: this reaches the user's running Chrome, not Playwright's. Detached
+    // with no timeout: if Chrome wasn't running, this process becomes the user's browser.
+    const child = spawn(chrome, args, { detached: true, stdio: "ignore" });
+    child.on("error", () => note("Jira: could not open Chrome; continuing"));
+    child.unref();
+    note(`Jira: opened ${jiraWindowOpened ? "a tab in the Jira window" : "a new Chrome window"}`);
+    jiraWindowOpened = true;
+  } catch {
+    note("Jira: could not open Chrome; continuing");
   }
 }
 
@@ -313,6 +332,72 @@ type Turn = {
   next?: string;
 };
 
+/**
+ * Waits until the presenter has had time to say the line and it has reached Sutra.
+ * The cue never moves on before the line could have been read out (about 2.5 words a
+ * second), whatever else happens on the page. After that, the line counts as heard when the
+ * caller's transcript lands, Sutra starts a new reply, or a new bubble appears. Gemini Live
+ * posts the caller's transcript only at turn end, so the transcript alone can't be the signal.
+ * If the line really wasn't heard, the phone asks for it again: the runner never types.
+ */
+async function waitForVoice(t: Turn, users: number, agents: number, systems: number) {
+  const words = t.say.trim().split(/\s+/).length;
+  const readMs = 800 + words * 400;
+  const windowMs = Math.max(SPEAK_TIMEOUT_MS, readMs + 6000);
+  let started = Date.now();
+  let sawQuiet = false;
+  let signal = "";
+  const heard = async () => {
+    const speaking = (await speakingStatus().count()) > 0;
+    if (!speaking) sawQuiet = true;
+    if (Date.now() - started < readMs) return false;
+    if ((await userBubbles().count()) > users) signal = "your transcript";
+    else if ((await agentBubbles().count()) > agents) signal = "a Sutra bubble";
+    else if ((await systemBubbles().count()) > systems) signal = "a system bubble";
+    else if (speaking && sawQuiet) signal = "Sutra started speaking";
+    return signal !== "";
+  };
+  for (let attempt = 1; attempt <= 4; attempt++) {
+    started = Date.now(); // each attempt gets the full reading time again
+    if (await waitUntil(heard, windowMs)) {
+      note(`${t.step}: heard (${signal}) after ${((Date.now() - started) / 1000).toFixed(1)} s`);
+      return;
+    }
+    note(`${t.step}: not heard yet, asking again (${attempt})`);
+    await cue({ step: t.step, title: "Not heard yet. Say it again.", say: t.say, meaning: t.meaning, tone: "speak" });
+  }
+  note(`${t.step}: still not heard; moving on without typing`);
+}
+
+/**
+ * Waits for an expected result (a card, a version in the answer), but stops waiting once
+ * Sutra has been quiet for QUIET_MS with nothing new on screen: the result is not coming, and
+ * holding longer is dead air on the recording (13 Dec recording: 28-32 s of silence).
+ */
+const QUIET_MS = 3500;
+async function waitUntilOrQuiet(fn: () => Promise<boolean>, timeoutMs: number) {
+  const end = Date.now() + timeoutMs;
+  // The quiet timer starts only once Sutra has started speaking: thinking and tool calls
+  // before its voice starts never count as silence.
+  let spoken = false;
+  let lastActivity = Date.now();
+  let bubbles = (await agentBubbles().count()) + (await systemBubbles().count());
+  while (Date.now() < end) {
+    if (await fn()) return true;
+    const speaking = (await speakingStatus().count()) > 0;
+    const now = (await agentBubbles().count()) + (await systemBubbles().count());
+    if (speaking) spoken = true;
+    if (now !== bubbles || speaking) {
+      bubbles = now;
+      lastActivity = Date.now();
+    } else if (spoken && Date.now() - lastActivity >= QUIET_MS) {
+      return fn();
+    }
+    await page.waitForTimeout(200);
+  }
+  return fn();
+}
+
 async function turn(t: Turn) {
   const users = await userBubbles().count();
   const agents = await agentBubbles().count();
@@ -322,15 +407,12 @@ async function turn(t: Turn) {
   await cue({ step: t.step, title: t.title, say: t.say, meaning: t.meaning, tone: "speak" });
   note(`${t.step}: say "${t.say}"`);
 
-  let spoke = false;
   if (!TYPE_ALL) {
-    spoke = await waitUntil(async () => (await userBubbles().count()) > users, SPEAK_TIMEOUT_MS);
+    // Mic mode: the presenter's voice is the only input. Nothing is typed, ever.
+    await waitForVoice(t, users, agents, systems);
   } else {
     const speakingMs = Math.min(SPEAK_TIMEOUT_MS, 750 + t.say.trim().split(/\s+/).length * 350);
     await page.waitForTimeout(REHEARSE ? speakingMs : 600);
-  }
-  if (!spoke) {
-    if (!TYPE_ALL) note(`${t.step}: not heard, typing it`);
     if (t.bargeIn && !PHONE_PROMPTER) await page.getByTestId("barge-in-btn").click().catch(() => {});
     await typeLine(t.say);
   }
@@ -348,7 +430,7 @@ async function turn(t: Turn) {
   );
   if (!replied) note(`${t.step}: no reply`);
   if (t.until) {
-    const ok = await waitUntil(t.until, t.untilMs ?? REPLY_TIMEOUT_MS);
+    const ok = await waitUntilOrQuiet(t.until, t.untilMs ?? REPLY_TIMEOUT_MS);
     if (!ok) note(`${t.step}: expected result NOT shown`);
   }
   if (!t.leaveSpeaking) await letSutraTalk();
@@ -462,8 +544,6 @@ test("Sutra demo", async ({ page: p, context }) => {
   // Countdown on the phone only, then recording starts by itself.
   // Scenes and lines follow docs/10-DEMO-VIDEO-2MIN-DRAFT.md: functional support-desk wording,
   // each line as it passed on the 13 Dec mic runs (docs/09-LIVE-MIC-10-CASES.md).
-  const hook =
-    "Support engineers on bank calls need to know, on the spot, whether our PAM product works with the customer's setup. Sutra answers by voice, in Hinglish, from the product's own code and tickets.";
   const first =
     "FinBank ke DBA team ne Postgres 16 pe password security tight kar di hai, SCRAM wala setting on kiya hai. Kya hum ab bhi unke database passwords automatically change kar payenge?";
   const cutIn = "Ruko, bas itna batao: FinBank abhi kis version pe hai aur unhe kaunsa chahiye?";
@@ -477,6 +557,7 @@ test("Sutra demo", async ({ page: p, context }) => {
   const no3 = "Nahi, pehle customer se baat karta hoon.";
   const influx =
     "AcmeBank ke monitoring wale InfluxDB ke access tokens hum har mahine automatically badal sakte hain kya?";
+  const influxYes = /v?3\.9|already|pehle se|supported version|support(?:ed)? hai|kiye ja sakte|ho sakt/i;
   const mongo =
     "FinBank ki ek nayi team MongoDB 7 laa rahi hai. Unke database passwords bhi hum manage kar payenge?";
   const yesRfe = "Haan, code owner ko request bhej do.";
@@ -516,7 +597,7 @@ test("Sutra demo", async ({ page: p, context }) => {
           JIRA_URL ? "Start your full-screen recorder when the countdown ends."
             : AUTO_RECORD ? "Headphones on. Nothing to press." : "Press Win+Alt+R now."
         ),
-        next: hook,
+        next: first,
         presenterOnly: true,
       });
       await page.waitForTimeout(1000);
@@ -528,18 +609,14 @@ test("Sutra demo", async ({ page: p, context }) => {
   t0 = Date.now();
   note("start");
 
-  // Scene 1 (0:00–0:08): the hook, over the landing page.
-  await voiceOver(
-    step(1, "The question"),
-    "Ask what the product supports. Get the answer from the code.",
-    hook,
-    PHONE_PROMPTER ? 7000 : 1500,
-  );
+  // Scene 1: the landing page for a moment, no voice-over, then the call opens.
+  await cue({ step: step(1, "The question"), title: "Ask what the product supports. Get the answer from the code.", next: first });
+  note(`${step(1, "The question")}: landing page`);
+  await page.waitForTimeout(PHONE_PROMPTER ? 2500 : 1000);
   await page.getByRole("link", { name: /Start the call/i }).click();
   await waitConnected();
   await expect(page.getByTestId("voice-mode-badge")).toHaveText(/Gemini Live/, { timeout: 10_000 });
   note(`voice mode: ${(await page.getByTestId("voice-mode-badge").textContent()) ?? ""}`);
-  await paceAt(8);
   await setMic(true);
 
   // Scene 2 (0:08–0:40), case 1: FinBank Postgres 16 with SCRAM. Cut in, stage, "Haan".
@@ -697,11 +774,12 @@ test("Sutra demo", async ({ page: p, context }) => {
     title: "Not every answer is an upgrade.",
     say: influx,
     meaning: "Can we rotate AcmeBank's InfluxDB monitoring tokens every month?",
-    until: async () => /v?3\.9/.test(await answer()),
+    until: async () => influxYes.test(await answer()),
     untilMs: 20_000,
     next: mongo,
   });
-  expect.soft(await answer(), "AcmeBank's InfluxDB answer is a yes on v3.9").toMatch(/v?3\.9/);
+  // A yes either names v3.9 or says their installed version already supports it.
+  expect.soft(await answer(), "AcmeBank's InfluxDB answer is a yes").toMatch(influxYes);
 
   // Scene 5 (1:05–1:25), case 8: MongoDB 7. No guess; an RFE to the code owner.
   await paceAt(65);
@@ -781,11 +859,11 @@ test("Sutra demo", async ({ page: p, context }) => {
 
   await paceAt(105);
 
-  // Optional scene 7: the live Jira extension in the default browser.
+  // Optional scene 7: the live Jira extension, in a new window of the user's own signed-in Chrome.
   if (JIRA_URL) {
     try {
       const issueKey = process.env.DEMO_JIRA_ISSUE_KEY || "SUT-8";
-      openInDefaultBrowser(`${JIRA_URL}/browse/${issueKey}`);
+      openInUserChrome(`${JIRA_URL}/browse/${issueKey}`);
       const voicePath = process.env.DEMO_JIRA_VOICE_PATH;
       await voiceOver(
         step(7, "Sutra for Jira (Atlassian Forge + Rovo)"),
@@ -796,7 +874,7 @@ test("Sutra demo", async ({ page: p, context }) => {
       );
 
       if (voicePath) {
-        openInDefaultBrowser(`${JIRA_URL}${voicePath.startsWith("/") ? "" : "/"}${voicePath}`);
+        openInUserChrome(`${JIRA_URL}${voicePath.startsWith("/") ? "" : "/"}${voicePath}`);
         await cue({ step: step(7, "Live Voice inside Jira"), title: "Sutra Voice Spike" }, page);
         await page.waitForTimeout(10_000);
       }

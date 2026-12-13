@@ -4,8 +4,8 @@
 
 .DESCRIPTION
   Opens Chrome full-screen on the live app and runs the whole demo in about 2 minutes,
-  without waiting for any key. At each voice step the line to say appears on your phone; if
-  the mic hasn't picked it up within a few seconds, the runner types it and carries on.
+  without waiting for any key. At each voice step the line to say appears on your phone. Only
+  your voice is used: if a line isn't heard, the phone asks you to say it again.
 
   The lines to say are NOT drawn on the recorded desktop. They appear on a prompter page on
   your Android phone, opened over USB with `adb reverse` (USB debugging on). The phone only
@@ -49,7 +49,7 @@
   Path to a successful agent-engine-smoke.py report for the closing proof caption.
 
 .PARAMETER JiraSiteUrl
-  Base URL of the Atlassian site. Enables the optional Jira scene in the default browser
+  Base URL of the Atlassian site. Enables the optional Jira scene in a new window of your own Chrome
   and disables Game Bar auto-record.
 
 .PARAMETER JiraIssueKey
@@ -91,7 +91,7 @@ if ($env:DEMO_JIRA_URL) {
   $env:DEMO_JIRA_ISSUE_KEY = $JiraIssueKey
   $env:DEMO_JIRA_VOICE_PATH = $JiraVoicePath
   $ManualRecord = $true
-  Write-Host "Game Bar auto-record is disabled because Jira opens in your normal Chrome (default browser). Start and stop a full-screen recording yourself to capture both Chrome and the Playwright window."
+  Write-Host "Game Bar auto-record is disabled because Jira opens in a new window of your normal Chrome. Start and stop a full-screen recording yourself to capture both Chrome and the Playwright window."
 }
 
 if ($Rehearse) { $TypeInputs = $true }
@@ -162,7 +162,7 @@ if (-not $TypeInputs -or $Rehearse) {
     Write-Host "Rehearsal: say each line when the phone turns red. The runner will type it after the speaking cue."
   } elseif ($env:DEMO_JIRA_URL) {
     Write-Host "Start your full-screen recorder when the phone countdown ends and stop it when the phone says Done."
-    Write-Host "Say each line when the phone turns red. If the mic misses it, the runner types it."
+    Write-Host "Say each line when the phone turns red. Only your voice is used; if a line isn't heard, the phone asks you to say it again."
   } else {
     Write-Host "Headphones on. Game Bar audio capture set to All (system + mic)."
     if ($ManualRecord) {
@@ -170,7 +170,7 @@ if (-not $TypeInputs -or $Rehearse) {
     } else {
       Write-Host "Recording starts by itself after a 5-second countdown and stops at the end."
     }
-    Write-Host "Say each line when the phone turns red. If the mic misses it, the runner types it."
+    Write-Host "Say each line when the phone turns red. Only your voice is used; if a line isn't heard, the phone asks you to say it again."
   }
   Write-Host ""
 }

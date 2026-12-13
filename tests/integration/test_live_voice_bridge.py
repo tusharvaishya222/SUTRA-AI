@@ -744,7 +744,8 @@ async def test_ruko_button_voids_pending_proposal_and_haan_cannot_execute(live_a
         assert voided["ok"] is False and voided["status"] == "superseded"
         assert any(e["type"] == "agent.barge_in" and e.get("source") == "button" for e in seen)
         ws.send_json({"type": "text.utterance", "text": "SIMULATE_SPOKEN_HINDI_YES"})
-        _recv_until(ws, lambda d: d.get("speaker") == "agent" and d.get("text") == "हो गया।")
+        # Live transcripts are shown in Latin script, so "हो गया।" reads "ho gaya.".
+        _recv_until(ws, lambda d: d.get("speaker") == "agent" and d.get("text") == "ho gaya.")
     assert fake.log[-1]["ok"] is False
     state = (await mock_client.get("/inspection/state")).json()
     assert state["staged_packs_count"] == 0 and state["sent_briefs_count"] == 0
@@ -960,3 +961,42 @@ async def test_turn_latency_breakdown_reports_transcript_tools_and_first_audio(m
     bridge._start_turn_clock()
     fresh = bridge._turn_breakdown()
     assert fresh["tools"] == [] and fresh["first_transcript_ms"] is None
+
+
+# 13 Dec voice recording: the recogniser spelled the caller's Hinglish in Devanagari and the
+# transcript showed it in Hindi script, e.g. "Finbank के Oracle में कुछ अकाउंट्स के पासवर्ड्स".
+_DEVANAGARI_CALLER = (
+    "Finbank के Oracle में कुछ अकाउंट्स के पासवर्ड्स वॉल्ट से मैच नहीं कर रहे, "
+    "ये उनके pluggable databases पे है।"
+)
+
+
+@pytest.mark.integration
+async def test_caller_transcript_in_devanagari_is_shown_in_latin_hinglish(monkeypatch) -> None:
+    bridge, ws = _bare_bridge(monkeypatch)
+    await bridge.handle_event(
+        _ev(input_transcription=SimpleNamespace(text=_DEVANAGARI_CALLER, finished=True))
+    )
+    shown = [e["text"] for e in ws.json if e.get("speaker") == "user"]
+    assert len(shown) == 1
+    assert not any("ऀ" <= ch <= "ॿ" for ch in shown[0])
+    for word in ("Finbank", "Oracle", "ke", "mein", "kuch", "passwords", "match", "nahi", "pluggable"):
+        assert word in shown[0]
+
+
+@pytest.mark.integration
+async def test_agent_transcript_slip_into_devanagari_is_shown_in_latin(monkeypatch) -> None:
+    """13 Dec typed run 3: Sutra's own transcript read "v3.8 है" for a reply spoken in Hinglish."""
+    bridge, ws = _bare_bridge(monkeypatch)
+    await bridge.handle_event(_say("FinBank ka current oracle-connector version v3.8 है, aur v3.9 chahiye."))
+    line = ws.agent_lines()[-1]
+    assert not any("ऀ" <= ch <= "ॿ" for ch in line)
+    assert "v3.8 hai" in line and "v3.9 chahiye" in line
+
+
+@pytest.mark.integration
+async def test_latin_transcripts_are_shown_unchanged(monkeypatch) -> None:
+    bridge, ws = _bare_bridge(monkeypatch)
+    text = "Ruko, bas itna batao: FinBank abhi kis version pe hai?"
+    await bridge.handle_event(_ev(input_transcription=SimpleNamespace(text=text, finished=True)))
+    assert [e["text"] for e in ws.json if e.get("speaker") == "user"] == [text]

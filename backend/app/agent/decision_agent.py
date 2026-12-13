@@ -129,7 +129,10 @@ def build_sutra_agent(
         if caller_sees_code:
             instruction += (
                 f"\n\nCaller role (server-verified): {role_name}. This role may see code "
-                "provenance. When a tool result includes a file:line (code_matches, file_line, "
+                "provenance. When this caller asks where something is implemented or fixed in "
+                "the code (which file, kahan, code mein), call `scan_repo` with the product, "
+                "capability_key and auth_mode before answering; a capability_lookup result alone "
+                "is not enough. When a tool result includes a file:line (code_matches, file_line, "
                 "provenance), say the file name and line number aloud, for example "
                 '"scram.go, line 41", and say the full path is on screen. Never read code itself.'
             )
