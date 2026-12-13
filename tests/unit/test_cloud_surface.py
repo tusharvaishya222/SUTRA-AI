@@ -73,6 +73,13 @@ def test_capability_args_are_normalised_against_catalog() -> None:
         _canonical_capability_args("MongoDB 7", "rotate_password", None, None)["product"]
         == "MongoDB 7"
     )
+    # Another version of a catalog product stays as asked, so the lookup finds no PG 16 row.
+    assert (
+        _canonical_capability_args("Postgres 12", "rotate_password", "scram-sha-256", None)[
+            "product"
+        ]
+        == "Postgres 12"
+    )
 
 
 def test_tenant_pack_check_accepts_product_names_for_connector() -> None:
@@ -83,6 +90,7 @@ def test_tenant_pack_check_accepts_product_names_for_connector() -> None:
     assert _resolve_connector("PG-Connector", packs) == "pg-connector"
     assert _resolve_connector("PostgreSQL 16", packs) == "pg-connector"
     assert _resolve_connector("MySQL 8", packs) == "mysql-connector"
+    assert _resolve_connector("PostgreSQL 12", packs) == "pg-connector"
     assert _resolve_connector("Foo DB", packs) == "Foo DB"
 
 

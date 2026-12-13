@@ -131,12 +131,56 @@ def detect_language(text: str) -> str:
     return "hi-Latn" if tokens & HINGLISH_MARKERS else "en"
 
 
+_NUMBER_WORDS = {
+    "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8,
+    "nine": 9, "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14,
+    "fifteen": 15, "sixteen": 16, "seventeen": 17, "eighteen": 18, "nineteen": 19,
+    "twenty": 20, "twenty one": 21, "twenty two": 22, "twenty three": 23, "twenty four": 24,
+    "twenty five": 25,
+}
+_NUMBER_WORDS_RE = "|".join(
+    re.escape(w).replace(r"\ ", r"[\s-]") for w in sorted(_NUMBER_WORDS, key=len, reverse=True)
+)
+_VERSION_AFTER_NAME_RE = re.compile(
+    rf"[\s-]*(?:(\d{{1,2}})(?:\.\d+)*c?|({_NUMBER_WORDS_RE}))(?![a-z0-9]|\.\d)",
+    re.IGNORECASE,
+)
+
+
+def _asked_version(text: str, match: re.Match[str]) -> tuple[int, str] | None:
+    """(major, as written) for a database version right after a product name ("Postgres 12",
+    "pg12", "MySQL 5.7", "Oracle 21c", "Postgres sixteen"), or None if none is named.
+    A connector version ("v3.9") is never read as the database version."""
+    name = re.sub(r"[\s-]?\d+$", "", match.group())
+    m = _VERSION_AFTER_NAME_RE.match(text, match.start() + len(name))
+    if not m:
+        return None
+    if m.group(1):
+        written = m.group(0).strip(" -")
+        return int(m.group(1)), written
+    major = _NUMBER_WORDS[re.sub(r"[\s-]+", " ", m.group(2).lower())]
+    return major, str(major)
+
+
+def _catalog_major(product: str) -> int:
+    return int(re.search(r"(\d+)\D*$", product).group(1))  # type: ignore[union-attr]
+
+
 def _find_products(text: str) -> list[tuple[int, str, str, bool]]:
-    """All (position, product, connector, verified) mentions, deduplicated by product."""
+    """All (position, product, connector, verified) mentions, deduplicated by product.
+
+    The catalog holds one version per product. When the caller names another major version
+    ("Postgres 12" when the catalog has PostgreSQL 16), that version is kept and reported
+    as unverified, so Sutra never answers for a version nobody asked about."""
     hits: dict[str, tuple[int, str, str, bool]] = {}
     for rx, product, connector in KNOWN_DB_PRODUCTS:
         m = rx.search(text)
         if m and product not in hits:
+            asked = _asked_version(text, m)
+            if asked is not None and asked[0] != _catalog_major(product):
+                base = product.rsplit(" ", 1)[0]
+                hits[product] = (m.start(), f"{base} {asked[1]}", connector, False)
+                continue
             hits[product] = (m.start(), product, connector, True)
     for rx, product, connector in UNVERIFIED_DB_PRODUCTS:
         m = rx.search(text)
