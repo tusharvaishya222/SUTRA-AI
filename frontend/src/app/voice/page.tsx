@@ -7,6 +7,7 @@ import { ConfirmationCard } from "@/components/ConfirmationCard";
 import { DiagnosticsDrawer } from "@/components/DiagnosticsDrawer";
 import { GuidedScript, NextStepPrompt, type ScriptStep } from "@/components/GuidedScript";
 import { AGENT_SAMPLE_RATE, makeTonePcm16, pcm16ToWav, peakToDbfs } from "@/lib/audio-test";
+import { takePendingProof } from "@/lib/pending-proof";
 import { ProofPill } from "@/components/ProofPill";
 import { RoleSwitcherBanner } from "@/components/RoleSwitcherBanner";
 import type {
@@ -142,9 +143,10 @@ export default function VoicePage() {
       if (event.type === "transcript.final") {
         if (event.speaker !== "user") stopThinking();
         // Sources that arrived before this answer (Gemini Live sends them while its tools
-        // run, before it speaks) belong to this answer, not to an older bubble.
-        const proof = event.speaker === "agent" ? pendingProofRef.current : null;
-        pendingProofRef.current = null;
+        // run, before it speaks) belong to this answer, not to an older bubble. A cut-in
+        // keeps them waiting for the reply that follows (see takePendingProof).
+        const { attach: proof, pending } = takePendingProof(event.speaker, pendingProofRef.current);
+        pendingProofRef.current = pending;
         lastSpeakerRef.current = event.speaker;
         setMessages((prev) => [
           ...prev,

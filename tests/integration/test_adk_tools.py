@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import sys
 from pathlib import Path
 
@@ -219,3 +220,250 @@ async def test_adk_agent_and_all_8_tools_end_to_end(tmp_path: Path) -> None:
         )
         assert rfe_res["ok"] is True
         assert rfe_res["ticket"]["ticket_id"].startswith("RFE-")
+
+
+@pytest.mark.integration
+async def test_generic_auth_mode_means_not_specified(tmp_path: Path) -> None:
+    """13 Dec live run: "default login method" reached the tool as auth_mode="default" and a
+    supported MySQL 8 rotation came back unverified. A generic mode now means "not specified";
+    a real but uncatalogued mode stays exact, so it is still reported as unverified."""
+    db_file = tmp_path / "generic.db"
+    await seed_database(
+        db_path=db_file,
+        repo_dir=REPO_ROOT / ".cache" / "openbao-repo",
+        fixtures_dir=REPO_ROOT / "fixtures" / "synthetic-enterprise",
+    )
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=_load_mock_app()), base_url="http://mock"
+    ) as mock_client:
+        container = build_container(
+            settings=Settings(sutra_env="mock", database_url=str(db_file)),
+            db_path=db_file,
+            artifact_dir=tmp_path / "artifacts",
+            repo_dir=REPO_ROOT / ".cache" / "openbao-repo",
+            http_client=mock_client,
+        )
+        kit = SutraToolkit(
+            container=container,
+            user_ctx=UserContext(user_id="se-1", role="support_engineer"),
+            session_id="sess-generic",
+        )
+
+        for mode in ("default", "Default", "unknown", ""):
+            mysql = await kit.capability_lookup("MySQL 8", "rotate_password", mode)
+            assert mysql["status"] == "verified", mode
+            assert mysql["latest_supported_version"] == "v3.9"
+
+        reconcile = await kit.capability_lookup("PostgreSQL 16", "reconcile_out_of_sync", "default")
+        assert reconcile["status"] == "verified"
+
+        # A named auth mode with no catalog row is not widened into a "supported" answer.
+        scram_reconcile = await kit.capability_lookup(
+            "PostgreSQL 16", "reconcile_out_of_sync", "scram-sha-256"
+        )
+        assert scram_reconcile["status"] != "verified"
+
+
+async def _seeded_kit(tmp_path: Path, mock_client: httpx.AsyncClient, session_id: str):
+    db_file = tmp_path / f"{session_id}.db"
+    await seed_database(
+        db_path=db_file,
+        repo_dir=REPO_ROOT / ".cache" / "openbao-repo",
+        fixtures_dir=REPO_ROOT / "fixtures" / "synthetic-enterprise",
+    )
+    container = build_container(
+        settings=Settings(sutra_env="mock", database_url=str(db_file)),
+        db_path=db_file,
+        artifact_dir=tmp_path / "artifacts",
+        repo_dir=REPO_ROOT / ".cache" / "openbao-repo",
+        http_client=mock_client,
+    )
+    kit = SutraToolkit(
+        container=container,
+        user_ctx=UserContext(user_id="se-1", role="support_engineer"),
+        session_id=session_id,
+    )
+    return container, kit
+
+
+@pytest.mark.integration
+async def test_tenant_fit_says_whether_the_installed_pack_already_works(tmp_path: Path) -> None:
+    """13 Dec mic run: FinBank is on pg-connector v3.8, re-sync works from v3.8, and Gemini
+    still said "v3.8 ya upar chahiye" and offered a brief. The server now decides."""
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=_load_mock_app()), base_url="http://mock"
+    ) as mock_client:
+        _, kit = await _seeded_kit(tmp_path, mock_client, "sess-fit")
+
+        resync = await kit.capability_lookup(
+            "PostgreSQL 16", "reconcile_out_of_sync", tenant_id="finbank"
+        )
+        fit = resync["tenant_fit"]
+        assert fit["installed_version"] == "v3.8"
+        assert fit["already_supported"] is True and fit["upgrade_needed"] is False
+        assert "No upgrade is needed" in fit["verdict"]
+
+        scram = await kit.capability_lookup(
+            "PostgreSQL 16", "rotate_password", "scram-sha-256", tenant_id="finbank"
+        )
+        assert scram["tenant_fit"]["already_supported"] is False
+        assert scram["tenant_fit"]["upgrade_needed"] is True
+        assert scram["tenant_fit"]["required_version"] == "v3.9"
+
+        # MetroTel has no mysql-connector: neither "works" nor "upgrade".
+        mysql = await kit.capability_lookup("MySQL 8", "rotate_password", tenant_id="metrotel")
+        assert mysql["tenant_fit"]["installed_version"] is None
+        assert mysql["tenant_fit"]["already_supported"] is False
+        assert mysql["tenant_fit"]["upgrade_needed"] is False
+
+        # No tenant named, or nothing verified: no verdict.
+        assert "tenant_fit" not in await kit.capability_lookup(
+            "PostgreSQL 16", "reconcile_out_of_sync"
+        )
+        unverified = await kit.capability_lookup(
+            "MongoDB 7", "rotate_password", tenant_id="finbank"
+        )
+        assert unverified["status"] != "verified" and "tenant_fit" not in unverified
+
+
+@pytest.mark.integration
+async def test_client_brief_points_are_english_on_a_hinglish_call(tmp_path: Path) -> None:
+    """The engineer edits and emails the brief, so its points are English; a Hinglish (or
+    Devanagari) point from the model is replaced with English built from the proposal."""
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=_load_mock_app()), base_url="http://mock"
+    ) as mock_client:
+        container, kit = await _seeded_kit(tmp_path, mock_client, "sess-brief-lang")
+
+        async def proposed_points(points: list[str]) -> list[str]:
+            prop = await kit.propose_action(
+                action_type="send_compat_brief",
+                tenant_id="metrotel",
+                payload={
+                    "tenant_id": "metrotel",
+                    "recipient_email": "ops@metrotel.example",
+                    "product": "Linux SSH",
+                    "connector": "ssh-connector",
+                    "stage_target_version": "v3.7",
+                    "summary_points": points,
+                },
+                readback_text="MetroTel ko v3.7 ka brief bhej dun?",
+            )
+            assert prop["ok"], prop
+            record = await container.store.get_pending_action(prop["action_id"])
+            payload = record["payload_json"]
+            if isinstance(payload, str):
+                payload = json.loads(payload)
+            return payload["summary_points"]
+
+        hinglish = await proposed_points(
+            [
+                "ED25519 SSH rotation ke liye ssh-connector v3.7 chahiye.",
+                "Aapke pass abhi v3.6 hai.",
+            ]
+        )
+        assert hinglish[0].startswith("The requested Linux SSH capability is supported from")
+        assert "ssh-connector v3.7" in hinglish[0] and "staging" in hinglish[1]
+
+        devanagari = await proposed_points(["ssh-connector v3.7 चाहिए"])
+        assert devanagari[0].startswith("The requested Linux SSH capability")
+
+        english = [
+            "ED25519 SSH key rotation requires ssh-connector v3.7.",
+            "MetroTel currently runs v3.6; we recommend upgrading in staging first.",
+        ]
+        assert await proposed_points(english) == english
+
+
+@pytest.mark.integration
+async def test_auth_mode_carried_over_from_an_earlier_question_is_dropped(
+    tmp_path: Path,
+) -> None:
+    """13 Dec mic run: case 1's scram-sha-256 came back on case 9's Postgres re-sync question,
+    which never named it, and a supported re-sync read as "can't verify"."""
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=_load_mock_app()), base_url="http://mock"
+    ) as mock_client:
+        _, kit = await _seeded_kit(tmp_path, mock_client, "sess-carry")
+
+        first = await kit.capability_lookup("PostgreSQL 16", "rotate_password", "scram-sha-256")
+        assert first["status"] == "verified"
+
+        later = await kit.capability_lookup(
+            "PostgreSQL 16", "reconcile_out_of_sync", "scram-sha-256", tenant_id="finbank"
+        )
+        assert later["status"] == "verified"
+        assert "earlier question" in later["auth_mode_ignored"]
+        assert later["tenant_fit"]["already_supported"] is True
+
+        # A mode only ever asked for this one question stays exact, even when repeated.
+        for _ in range(2):
+            fips = await kit.capability_lookup("Oracle 19c", "reconcile_out_of_sync", "fips")
+            assert fips["status"] != "verified"
+            assert "auth_mode_ignored" not in fips
+
+
+@pytest.mark.integration
+async def test_tenant_fit_names_a_workaround_on_the_installed_version(tmp_path: Path) -> None:
+    """13 Dec mic run: asked for a "jugaad", Gemini said it could not verify, though
+    PAM-4655's workaround for MetroTel's v3.7 was in the result."""
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=_load_mock_app()), base_url="http://mock"
+    ) as mock_client:
+        _, kit = await _seeded_kit(tmp_path, mock_client, "sess-workaround")
+
+        cassandra = await kit.capability_lookup(
+            "Cassandra", "rotate_password", "tls_verify", tenant_id="metrotel"
+        )
+        fit = cassandra["tenant_fit"]
+        assert fit["upgrade_needed"] is True
+        assert [w["ticket"] for w in fit["workarounds_on_installed"]] == ["Jira PAM-4655 (mock)"]
+        assert "tls_server_name" in fit["verdict"]
+
+        # PAM-4821 is fixed in v3.9, not a workaround: FinBank's SCRAM verdict has none.
+        scram = await kit.capability_lookup(
+            "PostgreSQL 16", "rotate_password", "scram-sha-256", tenant_id="finbank"
+        )
+        assert "workarounds_on_installed" not in scram["tenant_fit"]
+
+
+@pytest.mark.integration
+async def test_upgrade_offer_is_refused_when_the_installed_pack_already_works(
+    tmp_path: Path,
+) -> None:
+    """13 Dec mic run: Sutra said FinBank's re-sync already works on v3.8, then proposed a
+    client brief saying re-sync "requires v3.9". The server refuses that proposal."""
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=_load_mock_app()), base_url="http://mock"
+    ) as mock_client:
+        _, kit = await _seeded_kit(tmp_path, mock_client, "sess-already")
+        brief = {
+            "tenant_id": "finbank",
+            "recipient_email": "ops@finbank.example",
+            "product": "PostgreSQL 16",
+            "connector": "pg-connector",
+            "stage_target_version": "v3.9",
+            "summary_points": ["Out-of-sync reconciliation requires pg-connector v3.9."],
+        }
+        stage = {"tenant_id": "finbank", "connector": "pg-connector", "target_version": "v3.9"}
+
+        # No verdict yet: proposals behave as before.
+        assert (await kit.propose_action("stage_pack", "finbank", stage, "Stage karun?"))["ok"]
+
+        await kit.capability_lookup("PostgreSQL 16", "reconcile_out_of_sync", tenant_id="finbank")
+        for action_type, payload in (("send_compat_brief", brief), ("stage_pack", stage)):
+            refused = await kit.propose_action(action_type, "finbank", payload, "Bhej dun?")
+            assert refused["ok"] is False and refused["error"] == "ALREADY_SUPPORTED"
+            assert "No upgrade is needed" in refused["message"]
+
+        # A product name for the connector is still recognised.
+        named = await kit.propose_action(
+            "stage_pack", "finbank", {**stage, "connector": "PostgreSQL 16"}, "Stage karun?"
+        )
+        assert named["error"] == "ALREADY_SUPPORTED"
+
+        # The latest verdict counts: SCRAM rotation needs v3.9, so the offer goes through.
+        await kit.capability_lookup(
+            "PostgreSQL 16", "rotate_password", "scram-sha-256", tenant_id="finbank"
+        )
+        assert (await kit.propose_action("send_compat_brief", "finbank", brief, "Bhej dun?"))["ok"]

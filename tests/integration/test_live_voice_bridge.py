@@ -618,7 +618,49 @@ async def test_voiced_mic_audio_reopens_the_floor(monkeypatch) -> None:
     assert ws.audio_frames == 1
     tone = (np.sin(np.arange(640) / 3.0) * 8000).astype("<i2").tobytes()
     await bridge.push_audio(tone)
+    # Gemini ends the muted extra turn when the caller speaks; its answer comes after.
+    await bridge.handle_event(_ev(interrupted=True))
     await bridge.handle_event(_audio())
+    assert ws.audio_frames == 2
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("boundary", ["interrupted", "turn_complete"])
+async def test_muted_extra_turn_does_not_bleed_into_the_next_answer(monkeypatch, boundary) -> None:
+    """13 Dec live run, case 6: after the Valkey answer Gemini started an English aside (muted).
+    The InfluxDB question then unmuted it, so its tail played as the 'answer' and, counted as
+    answered, muted the real InfluxDB reply. The tail must be dropped instead."""
+    bridge, ws = _bare_bridge(monkeypatch)
+    await bridge.push_text("IndusPay Valkey users ke passwords rotate ho jayenge?")
+    for ev in (
+        _tool_call("c1", "capability_lookup"),
+        _ev(turn_complete=True),
+        _tool_result("c1", "capability_lookup"),
+        _audio(),
+        _say("Haan, IndusPay v3.8 pe ho jayega."),
+        _ev(turn_complete=True),
+        _audio(),  # unprompted extra turn starts: muted
+    ):
+        await bridge.handle_event(ev)
+
+    await bridge.push_text("AcmeBank InfluxDB ke access tokens badal sakte hain?")
+    for ev in (
+        _say("Current valkey-connector v3.8 is verified for Valkey 7."),  # stale tail
+        _audio(),
+        _ev(**{boundary: True}),
+        _tool_call("c2", "capability_lookup"),
+        _ev(turn_complete=True),
+        _tool_result("c2", "capability_lookup"),
+        _audio(),
+        _say("Haan, AcmeBank v3.9 pe hai, tokens badal sakte hain."),
+        _ev(turn_complete=True),
+    ):
+        await bridge.handle_event(ev)
+
+    assert ws.agent_lines() == [
+        "Haan, IndusPay v3.8 pe ho jayega.",
+        "Haan, AcmeBank v3.9 pe hai, tokens badal sakte hain.",
+    ]
     assert ws.audio_frames == 2
 
 
