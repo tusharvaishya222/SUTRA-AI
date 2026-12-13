@@ -38,7 +38,7 @@ The reference product is [`openbao/openbao`](https://github.com/openbao/openbao)
 | :--- | :--- |
 | Product source code and GitHub PRs | Real: sparse checkout of `openbao/openbao`, plus GitHub PR webhooks |
 | Google Cloud | Real when configured: Gemini Live on Vertex AI, Vertex AI Agent Engine, Cloud Run, Secret Manager, Cloud Build, Artifact Registry |
-| Jira / ServiceNow caveats and RFEs | Mocked in `mock-services`. Ticket citations from these fixtures are labelled "(mock)" |
+| Jira / ServiceNow caveats and RFEs | Mocked in `mock-services` (ticket citations are labelled "(mock)"). Live Atlassian Jira & Confluence integration is available separately via the [Sutra for Jira Forge extension](#ecosystem-extension-sutra-for-jira) |
 | Slack threads and alerts | Mocked in `mock-services` |
 | Tenant CRM and entitlements | Mocked in `mock-services` (four sample tenants) |
 | Release and staging portal | Mocked in `mock-services`, records confirmed `stage_pack` actions |
