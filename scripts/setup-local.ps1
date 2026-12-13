@@ -32,7 +32,8 @@ uv python install 3.12
 foreach ($d in @("backend", "mock-services")) {
     $venv = Join-Path $RepoRoot "$d\.venv"
     $py = Join-Path $venv "Scripts\python.exe"
-    if ((Test-Path $venv) -and -not (& $py -c "print(1)" 2>$null)) {
+    # A half-made .venv without python.exe would make "& $py" throw under -ErrorAction Stop.
+    if ((Test-Path $venv) -and (-not (Test-Path $py) -or -not (& $py -c "print(1)" 2>$null))) {
         Write-Host "   Recreating broken venv in $d"
         Remove-Item -Recurse -Force $venv
     }
