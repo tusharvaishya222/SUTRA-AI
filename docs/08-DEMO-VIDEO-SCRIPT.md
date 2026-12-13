@@ -11,6 +11,7 @@ Scene-by-scene script for the Build with Google Gemini resubmission video. Every
 - Run it locally with real Gemini Live: `powershell -ExecutionPolicy Bypass -File scripts\start-rehearsal.ps1`, then open `http://127.0.0.1:3000/voice` in Chrome with **wired headphones**. A local run is needed for scene 6, because the hosted demo only syncs `openbao/openbao`.
 - Quiet room. Don't switch on the simulated noise profile: it only affects the offline mock engine, not Gemini Live.
 - Scene 3 (the honest RFE answer, Live case C8) has not been run live yet. Try it once before recording; if Sutra doesn't say it can't verify and show the RFE card, cut scene 3.
+- Record scene 6 last. A sync points Sutra's code scans at the synced repo for every user until the server restarts, so voice answers recorded after it would cite that repo. Before another take, sync `https://github.com/openbao/openbao.git` again or restart `start-rehearsal.ps1`.
 - Speak each line as written. A typed line is fine as a fallback, but say on screen that it was typed.
 
 ## Scenes
@@ -22,7 +23,7 @@ Scene-by-scene script for the Build with Google Gemini resubmission video. Every
 | 3 | 0:35–0:50 | `/voice` | Ask: *"CockroachDB 23 pe password rotation chalega kya?"* | Sutra says it could not verify support and shows the RFE card for the code owner. No guessed answer. |
 | 4 | 0:50–1:10 | `/voice`, confirmation card | When Sutra reads back a proposal, say *"Nahi."* Then ask: *"Theek hai, v3.9 FinBank staging pe stage karne ka proposal do."* When it reads that back, say *"Haan, stage kar do."* | "Nahi" cancels; nothing runs without "Haan". After "Haan", the staging receipt appears (this is the flow that passed in the 5 Dec rehearsal). If Sutra also proposed the client brief, open its link: a client-ready matrix with no raw code. |
 | 5 | 1:10–1:20 | Role switcher → **Core developer** | Ask the PG 16 question again (or point to the proof). | Developers see `file:line` provenance in `openbao/openbao`; the support engineer never did. |
-| 6 | 1:20–1:45 | `/console` | As **Core developer**: replay a real merged OpenBao PR in **Real PR replay** and show the drift result. Then sync any small public repo in **GitHub repo sync**. Switch to **Security lead**, open **Review queue**, and approve the **Repo code sync** item. | Code from someone else's repo doesn't count as evidence until a security lead approves it. |
+| 6 | 1:20–1:45 | `/console` | As **Core developer**: replay a real merged OpenBao PR in **Real PR replay** and show the drift result. Then sync a small public repo that has code or Markdown files (`.py`, `.ts`, `.tsx`, `.go`, `.md`), for example `https://github.com/octocat/Spoon-Knife`, in **GitHub repo sync**. A repo with none of those (such as `octocat/Hello-World`) indexes nothing and queues no review item. Switch to **Security lead**, open **Review queue**, and approve the **Repo code sync** item. | Code from someone else's repo doesn't count as evidence until a security lead approves it. |
 | 7 | 1:45–2:00 | Title card | Voice-over: "Sutra runs on Gemini Live and an ADK agent deployed on Vertex AI Agent Engine. Jira, Slack, staging and mail are mock services, so every action is safe to replay. Median time to first audio in our rehearsal: 1.7 seconds." | Measured numbers only. Gemini Enterprise is not mentioned as integrated. |
 
 ## Numbers you may say
