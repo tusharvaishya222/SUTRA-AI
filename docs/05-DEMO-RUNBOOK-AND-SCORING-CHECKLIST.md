@@ -8,14 +8,14 @@ This runbook aligns the live 3–5 minute hackathon presentation directly with S
 > **Numbers in this runbook:** say only measured numbers. Targets are marked as targets. Measured so far: median **1.7 s** to first audio (M2 rehearsal), barge-in flush **~80 ms**, 7/7 Live cases (6 Dec), and the offline drift numbers in Beat 5.
 
 > [!NOTE]
-> **Demo video (1–2 minutes):** follow the scene-by-scene script in [08-DEMO-VIDEO-SCRIPT.md](08-DEMO-VIDEO-SCRIPT.md). It matches the current build and records locally with real Gemini Live (`scripts/start-rehearsal.ps1`). The real-mic rehearsal it builds on (M2, 5 Dec 2026) and its measured numbers are in [06-GEMINI-LIVE-STATUS-M1-M2.md](06-GEMINI-LIVE-STATUS-M1-M2.md). The GCP warm-up steps below apply only once M3 hosting is approved.
+> **Demo video (1–2 minutes):** follow the scene-by-scene script in [08-DEMO-VIDEO-SCRIPT.md](08-DEMO-VIDEO-SCRIPT.md). It matches the current build on `main` and records locally with real Gemini Live (`scripts/start-rehearsal.ps1`); it also says what the automated hosted runner (`scripts/record-demo.ps1`) covers. The real-mic rehearsal it builds on (M2, 5 Dec 2026) and its measured numbers are in [06-GEMINI-LIVE-STATUS-M1-M2.md](06-GEMINI-LIVE-STATUS-M1-M2.md). The warm-up steps below are for the hosted link (M3, Cloud Run service `sutra-live`, deployed 6 Dec 2026).
 
 ---
 
 ## 1. Pre-Demo Warmup (15 Minutes Before Judging)
 
-1. Start Cloud SQL (`.\infra\scripts\db-start-stop.ps1 -Action start`) if running in `SUTRA_ENV=gcp`.
-2. Temporarily set Cloud Run `--min-instances=1` on `sutra-backend` so there is **0 ms cold start** during the demo (reset back to `0` immediately after judging to preserve credits).
+1. The hosted link uses no Cloud SQL (out of scope for the submission), so there is no database to start.
+2. Temporarily keep one instance warm so the demo doesn't wait on a cold start: `gcloud run services update sutra-live --region=us-central1 --min-instances=1`. Set it back to `0` right after judging to save credits. (`db-start-stop.ps1` targets the older `sutra-backend` service and doesn't apply to `sutra-live`.)
 3. Verify `/voice` (`FinBank (PAM 5.4)`, `support_engineer` role) and `/console` (`Capabilities`, `Drift`, `Review queue`, `Metrics`) are open in side-by-side browser tabs.
 4. Confirm `mock-services` state is freshly seeded (`FinBank` on `pg-connector v3.8`, Oracle 19c drift alert ready or triggered live). Use wired headphones in a quiet spot; the simulated noise profile in the diagnostics drawer only affects the offline mock engine, not Gemini Live.
 

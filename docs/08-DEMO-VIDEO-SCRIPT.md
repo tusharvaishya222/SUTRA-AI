@@ -7,7 +7,7 @@ Scene-by-scene script for the Build with Google Gemini resubmission video. Every
 
 ## Before you record
 
-- Record from the branch that has the review fixes and the product items (`po-improvements-dec13`), so the proof pill says "(mock)" and the repo-sync review item exists.
+- Record from `main`. Since PR #1 (13 Dec 2026) it has the review fixes and the product items, so the proof pill says "(mock)" and the repo-sync review item exists.
 - Run it locally with real Gemini Live: `powershell -ExecutionPolicy Bypass -File scripts\start-rehearsal.ps1`, then open `http://127.0.0.1:3000/voice` in Chrome with **wired headphones**. A local run is needed for scene 6, because the hosted demo only syncs `openbao/openbao`.
 - Quiet room. Don't switch on the simulated noise profile: it only affects the offline mock engine, not Gemini Live.
 - Scene 3 (the honest RFE answer, Live case C8) has not been run live yet. Try it once before recording; if Sutra doesn't say it can't verify and show the RFE card, cut scene 3.
@@ -30,6 +30,19 @@ Scene-by-scene script for the Build with Google Gemini resubmission video. Every
 - Median **1.7 s** to first audio (M2 rehearsal, quiet room). Do not call it sub-second.
 - Barge-in audio flush **~80 ms**.
 - Drift on 42 real OpenBao PRs with the offline rules: F1 **0.35**. Only say it if you also say it is the rules baseline; the Gemini run is not done.
+
+## Automated hosted runner (`scripts/record-demo.ps1`)
+
+The repo also has a runner that drives the hosted link (`sutra-live`) in Chrome, shows the lines on a phone prompter and starts and stops the Game Bar recording itself. It does **not** follow the scenes above. Its own six steps are:
+
+1. Landing page.
+2. Ask *"PG 16 md5_tls rotation chalega?"*, then barge in with *"Ruko—auth scram-sha-256 hai!"*.
+3. Edit the client brief on the card, approve with *"Haan bhej do"*, open the brief.
+4. Ask *"CockroachDB 24 kerberos_fips rotation FinBank pe milega?"*, get the unverified answer and RFE card, decline with *"Nahi"*.
+5. Console: provenance for core developers, then **Real PR replay** of OpenBao PR #1923.
+6. Agent Engine proof caption, only when you pass `-AgentEngineProof` with a successful `agent-engine-smoke.py` report.
+
+It has no repo-sync review scene, because the hosted link only syncs `openbao/openbao`. If you record with this runner, the video won't show scene 6's security-lead approval; record that part locally as above if you want it in. Its captions quote one number only, the measured barge-in time from the app's own badge, and it never mentions Gemini Enterprise. Do a dry run first with `-TypeInputs -Windowed`.
 
 ## Cut if short of time
 
