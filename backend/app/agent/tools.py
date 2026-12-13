@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -61,7 +62,51 @@ def stand_in_ticket_citation(ticket_id: str) -> str:
     """Cite a Jira ticket from the fixtures. Every ticket there is a stand-in, so say so."""
     return f"Jira {ticket_id} (mock)"
 
+
 _GENERIC_AUTH_MODES = frozenset({"", "default", "unknown"})
+
+
+def _version_key(version: str) -> tuple[int, ...]:
+    """Turn "v3.8" / "3.10" into (3, 8) / (3, 10), so versions compare as numbers."""
+    return tuple(int(n) for n in re.findall(r"\d+", version)) or (0,)
+
+
+def _v(version: Any) -> str:
+    text = str(version)
+    return text if text.lower().startswith("v") else f"v{text}"
+
+
+# Hindi function words that do not occur in English prose. Two in one point, or any
+# Devanagari, means the model wrote the client email in the call's language.
+_HINGLISH_WORD = re.compile(
+    r"\b(?:hai|hain|chahiye|liye|aap|aapke|aapka|aapki|nahi|nahin|karna|karein|kar|sakte|"
+    r"sakta|sakti|mein|abhi|ka|ki|ko|ke|wala|wale|hoga|jayega|raha|rahe|gaya|bhi|aur|se|"
+    r"upar|jo|yeh|ye|woh)\b"
+)
+
+
+def _looks_hinglish(text: str) -> bool:
+    if re.search(r"[\u0900-\u097F]", text):
+        return True
+    return len(_HINGLISH_WORD.findall(text.lower())) >= 2
+
+
+def _english_brief_points(payload: dict[str, Any]) -> list[str]:
+    """Client-brief points in English from the proposal's own facts (no model wording)."""
+    product = payload.get("product") or "this product"
+    connector = payload.get("connector") or "the connector"
+    target = payload.get("stage_target_version")
+    if target:
+        need = f"The requested {product} capability is supported from {connector} {_v(target)}"
+        stage = f"We can stage {connector} {_v(target)} in your staging environment first"
+        return [
+            f"{need}; your installed version does not include it yet.",
+            f"{stage}, so you can validate it before any production change.",
+        ]
+    return [
+        f"We reviewed {product} compatibility with {connector} for your environment.",
+        "Our team will follow up with the recommended next steps.",
+    ]
 
 
 def _relevant_caveats(
@@ -168,6 +213,11 @@ class SutraToolkit:
         # let a just-spoken confirmation land before an execute call is authorised.
         self._event_sink = event_sink
         self._before_execute = before_execute
+        # auth mode -> the (product, capability) questions it was looked up for, to spot a
+        # mode the model carried over from an earlier question.
+        self._auth_mode_asks: dict[str, set[tuple[str, str]]] = {}
+        # tenant_id -> connector -> the latest tenant_fit verdict for it.
+        self._latest_fit: dict[str, dict[str, dict[str, Any]]] = {}
 
     async def _emit(self, event: dict[str, Any]) -> None:
         if self._event_sink is not None:
@@ -181,6 +231,7 @@ class SutraToolkit:
         connector: str | None = None,
         connector_version: str | None = None,
         query: str | None = None,
+        tenant_id: str | None = None,
     ) -> dict[str, Any]:
         """Look up verified product/connector capability truth and role-safe Jira caveats.
 
@@ -188,9 +239,21 @@ class SutraToolkit:
             "Cassandra 4", "InfluxDB 2".
         capability_key: one of "rotate_password", "reconcile_out_of_sync", "ssh_key_rotate".
         auth_mode: e.g. "scram-sha-256", "md5_tls", "caching_sha2_password", "pdb",
-            "ed25519_ca", "ssh_key", "tls_acl", "tls_verify", "bearer_token_v2", "default".
+            "ed25519_ca", "ssh_key", "tls_acl", "tls_verify", "bearer_token_v2". Pass it only
+            when the caller names a login/auth method in THIS question; otherwise omit it.
+            Never carry an auth mode over from an earlier question or another product.
+        tenant_id: the tenant the caller named (else the session tenant), e.g. "finbank".
+            A verified result then carries `tenant_fit`, the server's verdict on whether
+            that tenant's installed pack already supports this: use it, never compare
+            versions yourself.
         Paraphrases are normalised server-side against the catalog before lookup.
         """
+        # "default" / "unknown" / "" name no auth mode: look up every mode of this capability
+        # (13 Dec live run: "default login method" became auth_mode="default" and a supported
+        # MySQL 8 rotation came back unverified). A real but uncatalogued mode stays exact, so
+        # it is still reported as unverified.
+        if auth_mode is not None and auth_mode.strip().lower() in _GENERIC_AUTH_MODES:
+            auth_mode = None
         # Exact args first (keeps newly learned / uncatalogued keys exact); fall back to the
         # catalog-normalised form only when the model's wording matched nothing.
         raw = _raw_args(product, capability_key, auth_mode, connector)
@@ -203,6 +266,28 @@ class SutraToolkit:
                 rows = await self.container.store.lookup_capability(
                     **canon, connector_version=connector_version, approved_only=True
                 )
+        ask = (_squash(product), capability_key)
+        carried_mode: str | None = None
+        earlier = self._auth_mode_asks.get(_squash(auth_mode or ""), set())
+        if not rows and auth_mode and earlier and ask not in earlier:
+            # 13 Dec mic run: case 1's "scram-sha-256" came back on a later Postgres re-sync
+            # question that never named it, and a supported re-sync read as unverified. A mode
+            # first asked for another question, that matches nothing here, is dropped; a mode
+            # named only for this question stays exact.
+            for args in (
+                _raw_args(product, capability_key, None, connector),
+                _canonical_capability_args(product, capability_key, None, connector),
+            ):
+                rows = await self.container.store.lookup_capability(
+                    **args, connector_version=connector_version, approved_only=True
+                )
+                if rows:
+                    break
+            if rows:
+                logger.info("auth mode %r was carried over from an earlier question", auth_mode)
+                carried_mode, auth_mode = auth_mode, None
+        if auth_mode:
+            self._auth_mode_asks.setdefault(_squash(auth_mode), set()).add(ask)
         projected_caps = [project_capability_record(r, self.user_ctx) for r in rows]
 
         raw_caveats = await self.container.store.list_jira_caveats(
@@ -315,7 +400,7 @@ class SutraToolkit:
                 "role_safe": True,
             }
         )
-        return {
+        result: dict[str, Any] = {
             "status": "verified",
             "supported_versions": supported_versions,
             "latest_supported_version": supported_versions[-1] if supported_versions else None,
@@ -323,6 +408,20 @@ class SutraToolkit:
             "caveats": projected_cavs,
             "repo_scan": projected_scan,
         }
+        if carried_mode:
+            result["auth_mode_ignored"] = (
+                f"{carried_mode} came from an earlier question and has no entry here; "
+                "looked up without it."
+            )
+        if tenant_id:
+            fit = await self._tenant_fit(
+                tenant_id,
+                [c for c in projected_caps if c["status"] == "supported"],
+                projected_cavs,
+            )
+            if fit is not None:
+                result["tenant_fit"] = fit
+        return result
 
     async def scan_repo(
         self,
@@ -362,17 +461,8 @@ class SutraToolkit:
             )
         return projected
 
-    async def tenant_pack_check(
-        self,
-        tenant_id: str,
-        connector: str,
-    ) -> dict[str, Any]:
-        """Check a client tenant's live PAM version and installed connector pack version.
-
-        tenant_id: e.g. "finbank", "acmebank", "metrotel", "induspay".
-        connector: the connector pack, e.g. "pg-connector", "mysql-connector"; a product name
-            such as "PostgreSQL 16" is also accepted and mapped to its connector.
-        """
+    async def _get_tenant(self, tenant_id: str) -> dict[str, Any] | None:
+        """The tenant from the tenant service, or the seeded cache if the service is down."""
         tenant: dict[str, Any] | None = None
         try:
             tenant = await self.container.clients.get_tenant(tenant_id)
@@ -381,7 +471,6 @@ class SutraToolkit:
             # mock-services URL until an execute call failed in the M2 rehearsal.
             logger.warning("tenant service unreachable (%s); using cached tenant data", exc)
             tenant = None
-
         if tenant is None:
             cached = await self.container.store.get_tenant(tenant_id)
             if cached is not None:
@@ -396,7 +485,86 @@ class SutraToolkit:
                     "staging_env_url": cached["staging_env_url"],
                     "primary_contact_email": cached["primary_contact_email"],
                 }
+        return tenant
 
+    async def _tenant_fit(
+        self,
+        tenant_id: str,
+        supported_caps: list[dict[str, Any]],
+        caveats: list[dict[str, Any]] | None = None,
+    ) -> dict[str, Any] | None:
+        """Does the tenant's installed pack already cover a verified capability?
+
+        Decided here, not by the model: on the 13 Dec mic run Gemini read "supported from
+        v3.8" next to "FinBank is on v3.8" as "v3.8 ya upar chahiye" and offered an upgrade.
+        """
+        if not supported_caps:
+            return None
+        tenant = await self._get_tenant(tenant_id)
+        if tenant is None:
+            return None
+        packs = tenant.get("installed_packs", {})
+        connector = _resolve_connector(str(supported_caps[0]["connector"]), packs)
+        installed = packs.get(connector)
+        versions = sorted({str(c["connector_version"]) for c in supported_caps}, key=_version_key)
+        required = versions[0]
+        name = tenant.get("name") or tenant_id
+        fit: dict[str, Any] = {
+            "tenant_id": tenant.get("tenant_id", tenant_id),
+            "tenant_name": name,
+            "connector": connector,
+            "installed_version": installed,
+            "required_version": required,
+        }
+        if installed is None:
+            fit["already_supported"] = False
+            fit["upgrade_needed"] = False
+            fit["verdict"] = f"{name} does not have {connector} installed."
+            self._latest_fit.setdefault(str(fit["tenant_id"]), {})[connector] = fit
+            return fit
+        ok = _version_key(str(installed)) >= _version_key(required)
+        fit["already_supported"] = ok
+        fit["upgrade_needed"] = not ok
+        fit["verdict"] = (
+            f"{name} is on {connector} {_v(installed)}, which already supports this "
+            f"(supported from {_v(required)}). No upgrade is needed; do not offer one."
+            if ok
+            else f"{name} is on {connector} {_v(installed)}; this needs {_v(required)}, "
+            "so an upgrade is needed."
+        )
+        self._latest_fit.setdefault(str(fit["tenant_id"]), {})[connector] = fit
+        if not ok:
+            # 13 Dec mic run: asked for a "jugaad", Gemini said it could not verify, though
+            # PAM-4655's workaround was in the result. Put it in the verdict it follows.
+            workarounds = [
+                {
+                    "ticket": stand_in_ticket_citation(str(cav["ticket_id"])),
+                    "summary": cav.get("summary_public", ""),
+                }
+                for cav in caveats or []
+                if cav.get("status") == "workaround_available"
+                and str(cav.get("connector", "")).lower() == connector.lower()
+                and _v(installed) in {_v(a) for a in cav.get("affected_versions") or []}
+            ]
+            if workarounds:
+                fit["workarounds_on_installed"] = workarounds
+                fit["verdict"] += " Workaround on the installed version: " + "; ".join(
+                    f"{w['summary']} ({w['ticket']})" for w in workarounds
+                )
+        return fit
+
+    async def tenant_pack_check(
+        self,
+        tenant_id: str,
+        connector: str,
+    ) -> dict[str, Any]:
+        """Check a client tenant's live PAM version and installed connector pack version.
+
+        tenant_id: e.g. "finbank", "acmebank", "metrotel", "induspay".
+        connector: the connector pack, e.g. "pg-connector", "mysql-connector"; a product name
+            such as "PostgreSQL 16" is also accepted and mapped to its connector.
+        """
+        tenant = await self._get_tenant(tenant_id)
         if tenant is None:
             return {"ok": False, "error": "TENANT_NOT_FOUND", "tenant_id": tenant_id}
 
@@ -464,13 +632,23 @@ class SutraToolkit:
 
         payload shapes:
         - send_compat_brief: tenant_id, recipient_email, product, connector,
-          summary_points (list of short client-safe sentences), optional
+          summary_points (list of short client-safe sentences in English: the brief is
+          an email to the client, even on a Hinglish call), optional
           stage_target_version (also stage that version in one confirmed action),
           optional citations_for_brief (release/Jira citations from capability_lookup).
         - stage_pack: tenant_id, connector, target_version.
         - create_rfe_ticket: product, connector, requested_capability, owner_handle.
         Read readback_text aloud, then wait for the user's answer.
         """
+        refused = self._already_supported(action_type, tenant_id, payload)
+        if refused is not None:
+            return refused
+        if action_type == "send_compat_brief" and isinstance(payload, dict):
+            points = payload.get("summary_points") or []
+            if any(isinstance(p, str) and _looks_hinglish(p) for p in points):
+                # The engineer edits and emails this text; the call's Hinglish stays spoken.
+                logger.info("client brief points were not English; using English points")
+                payload = {**payload, "summary_points": _english_brief_points(payload)}
         try:
             proposal = await self.container.confirmation_gate.propose_action(
                 session_id=self.session_id,
@@ -501,6 +679,34 @@ class SutraToolkit:
             "readback_text": proposal["readback_text"],
             "expires_at": proposal["expires_at"],
             "status": "pending",
+        }
+
+    def _already_supported(
+        self, action_type: str, tenant_id: str, payload: Any
+    ) -> dict[str, Any] | None:
+        """Refuse an upgrade offer the server's latest verdict says is not needed.
+
+        13 Dec mic run: Gemini said FinBank's re-sync already works on v3.8, then proposed a
+        brief saying it "requires v3.9". An upgrade proposal (a client brief or a pack stage)
+        for a tenant and connector whose latest `tenant_fit` is already_supported is refused.
+        """
+        if action_type not in ("send_compat_brief", "stage_pack") or not isinstance(payload, dict):
+            return None
+        fits = self._latest_fit.get(str(payload.get("tenant_id") or tenant_id), {})
+        if not fits or not payload.get("connector"):
+            return None
+        connector = _resolve_connector(str(payload["connector"]), fits)
+        fit = fits.get(connector)
+        if fit is None or not fit.get("already_supported"):
+            return None
+        logger.info(
+            "refused an upgrade proposal for %s %s: already supported", tenant_id, connector
+        )
+        return {
+            "ok": False,
+            "error": "ALREADY_SUPPORTED",
+            "message": f"{fit['verdict']} Tell the caller it already works on their installed "
+            "version; offer no upgrade, staging or brief.",
         }
 
     async def stage_pack(

@@ -98,6 +98,7 @@ class RemoteSutraTools:
         connector: str | None = None,
         connector_version: str | None = None,
         query: str | None = None,
+        tenant_id: str | None = None,
     ) -> dict[str, Any]:
         return await self._call(
             "capability_lookup",
@@ -109,6 +110,7 @@ class RemoteSutraTools:
                 "connector": connector,
                 "connector_version": connector_version,
                 "query": query,
+                "tenant_id": tenant_id,
             },
         )
 

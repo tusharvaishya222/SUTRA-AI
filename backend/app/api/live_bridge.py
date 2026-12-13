@@ -135,6 +135,12 @@ class LiveVoiceBridge:
         self._barge_onset: float | None = None
         self._model_speaking = False  # audio received in the current model turn
         self._drop_rest_of_turn = False
+        # A muted extra turn (answer-once guard) is still streaming. If the user speaks or
+        # types now, the rest of that turn must be dropped, not unmuted: otherwise its tail
+        # (often an English aside) plays as the answer to the new question and, by counting
+        # as "answered", mutes the real answer (seen on the 13 Dec live run: an InfluxDB
+        # question got a leftover Valkey line and no InfluxDB answer).
+        self._muted_turn_active = False
         # Idle close: the browser streams mic audio (mostly silence) for as long as the page is
         # open, so a forgotten tab would keep a paid session alive until the hard time limit.
         self._last_activity = time.monotonic()
@@ -451,6 +457,8 @@ class LiveVoiceBridge:
         holding = self._tool_pending()
 
         ot = getattr(event, "output_transcription", None)
+        if ot is not None and ot.text and muted:
+            self._muted_turn_active = True
         if ot is not None and ot.text and holding:
             self._log_held()
         elif ot is not None and ot.text and not muted and not self._drop_rest_of_turn:
@@ -500,6 +508,8 @@ class LiveVoiceBridge:
             blob = getattr(part, "inline_data", None)
             if blob is not None and blob.data and (blob.mime_type or "").startswith("audio/"):
                 self._model_speaking = True
+                if muted:
+                    self._muted_turn_active = True
                 if holding:
                     self._log_held()
                 if muted or self._drop_rest_of_turn or holding:
@@ -531,6 +541,7 @@ class LiveVoiceBridge:
             self._agent_partial.clear()
             self._model_speaking = False
             self._drop_rest_of_turn = False
+            self._muted_turn_active = False
             self._playback_until = 0.0
             await self._send(
                 {
@@ -548,6 +559,7 @@ class LiveVoiceBridge:
             self._agent_partial.clear()
             self._model_speaking = False
             self._drop_rest_of_turn = False
+            self._muted_turn_active = False
             if self._spoke_in_turn and not self._called_tool_in_turn and not self._tool_pending():
                 self._answered = True
             if (
@@ -626,6 +638,11 @@ class LiveVoiceBridge:
 
     def _new_user_input(self) -> None:
         self._last_activity = time.monotonic()
+        if self._answered and self._muted_turn_active:
+            # Drop the tail of the muted extra turn until Gemini ends it (turn_complete or
+            # interrupted); only then does the answer to this new input start.
+            self._drop_rest_of_turn = True
+            self._agent_partial.clear()
         self._answered = False
         self._muted_logged = False
 

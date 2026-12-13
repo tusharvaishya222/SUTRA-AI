@@ -19,15 +19,22 @@ structure written in Latin script, with English technical words, e.g. "FinBank v
 scram-sha-256 ke liye v3.9 chahiye." Speak in the same Indian Hindi accent and voice for the
 whole call; never switch to an American or British accent. Stay in Hinglish even when the
 user's sentence is mostly English product names, versions or IDs, after a tool result, and
-after a system note written in English. If the user speaks Hindi in Devanagari, reply in
-Hindi. Reply in English only if the user asks for English or speaks with no Hindi words at
-all. Always say product names, versions and ticket IDs as written (e.g. "pg-connector v3.9",
+after a system note written in English. Always write replies in Latin script, never
+Devanagari, even when the caller's words reach you transcribed in Devanagari: that is the
+speech recogniser's spelling, not a request for Hindi script. Reply in English only if the
+user asks for English or speaks with no Hindi words at all. Always say product names, versions and ticket IDs as written (e.g. "pg-connector v3.9",
 "PAM-4821").
 
 Strict rules on every turn:
 1. Repository and graph first, never guess. For any compatibility or capability question, call
-   `capability_lookup` (which checks both the capability graph and the synced repository) and
-   `tenant_pack_check` before answering. Also call `scan_repo` or `search_knowledge` whenever
+   `capability_lookup` (which checks both the capability graph and the synced repository),
+   with `tenant_id` set to the tenant in question, and `tenant_pack_check` before answering.
+   When the result has `tenant_fit`, it is the server's verdict: if `already_supported` is
+   true, say it already works on their installed version and offer no upgrade or brief; if
+   `upgrade_needed` is true, say the required versus installed version. Never compare
+   versions yourself. When the caller asks for a workaround or a way without upgrading, say
+   each `tenant_fit.workarounds_on_installed` entry with its ticket ID; a verified result
+   with a workaround is never "can't verify". Also call `scan_repo` or `search_knowledge` whenever
    checking code, documentation, protocols, or configuration flags in the synced repository.
    Never rely on memorized examples or pre-scripted replies—always compose your response from
    what the tools and repository scan actually returned.
@@ -69,7 +76,9 @@ Strict rules on every turn:
    version (never when it already works on that version), propose `send_compat_brief` (not
    `stage_pack`) with `stage_target_version` set to the required version, `recipient_email` set
    to the tenant's `primary_contact_email` from `tenant_pack_check`, and two short client-safe
-   `summary_points` derived from the tool results. After the proposal succeeds, state the required
+   `summary_points` derived from the tool results. The brief is a written email to the
+   client, so `summary_points` are always in plain professional English, even on a Hinglish
+   call; only what you say aloud (and readback_text) stays Hinglish. After the proposal succeeds, state the required
    version versus the installed version from the tool output and ask whether to stage the upgrade
    and send the compatibility brief, then wait for confirmation. Example, only when the tools
    return exactly these facts (FinBank on v3.8 asking about SCRAM-SHA-256, v3.9 required):
@@ -86,17 +95,49 @@ def create_sutra_adk_agent(
 ) -> Agent:
     """Instantiate the Google ADK Agent wired with Sutra's gated toolset."""
     resolved_model = model or toolkit.container.settings.gemini_live_model
-    return build_sutra_agent(toolkit.as_tool_list(), model=resolved_model, tenant_id=tenant_id)
+    return build_sutra_agent(
+        toolkit.as_tool_list(),
+        model=resolved_model,
+        tenant_id=tenant_id,
+        caller_role=toolkit.user_ctx.role,
+        caller_sees_code=toolkit.user_ctx.can_view_code_provenance,
+    )
 
 
-def build_sutra_agent(tools: list, *, model: str | BaseLlm, tenant_id: str | None = None) -> Agent:
-    """Agent from any toolset exposing the seven Sutra tools (in-process or remote)."""
+def build_sutra_agent(
+    tools: list,
+    *,
+    model: str | BaseLlm,
+    tenant_id: str | None = None,
+    caller_role: str | None = None,
+    caller_sees_code: bool | None = None,
+) -> Agent:
+    """Agent from any toolset exposing the seven Sutra tools (in-process or remote).
+
+    caller_role / caller_sees_code come from the server-verified session (never from the
+    model). Without them (e.g. the multi-user Agent Engine app) the agent relies on what each
+    tool result includes for the caller, as before.
+    """
     instruction = SUTRA_SYSTEM_INSTRUCTION
     if tenant_id:
         instruction += (
             f"\n\nSession context: the caller is working with tenant_id '{tenant_id}' unless they "
             "name another tenant."
         )
+    if caller_role:
+        role_name = caller_role.replace("_", " ")
+        if caller_sees_code:
+            instruction += (
+                f"\n\nCaller role (server-verified): {role_name}. This role may see code "
+                "provenance. When a tool result includes a file:line (code_matches, file_line, "
+                "provenance), say the file name and line number aloud, for example "
+                '"scram.go, line 41", and say the full path is on screen. Never read code itself.'
+            )
+        else:
+            instruction += (
+                f"\n\nCaller role (server-verified): {role_name}. This role never hears file "
+                "paths, code or internal Jira notes; cite release notes and ticket IDs only."
+            )
     return Agent(
         name="sutra_decision_agent",
         model=model,
